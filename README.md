@@ -11,6 +11,14 @@ Multi-tenant SaaS for managing room reservations in Brazilian inns (pousadas). O
 
 The landing page animates with native CSS scroll-driven animations only: no animation library and no scroll listeners. Browsers without support, and visitors who ask for reduced motion, get the same content as a static page.
 
+## Engineering highlights
+
+- **Overbooking is impossible at the database level.** An `EXCLUDE USING gist` constraint over the stay's date range ([`backend/migrations/017_ciclo_de_status.sql`](backend/migrations/017_ciclo_de_status.sql)) rejects a second active reservation for the same room and night, whatever path the write comes from, iCal imports included. A test races two transactions for the same room and checks that only one survives ([`backend/tests/banco.test.ts`](backend/tests/banco.test.ts)).
+- **Background work lives in Postgres.** Emails, pre-reservation expiry, iCal sync and payment reconciliation run on a pg-boss queue with retries and a dead-letter queue per job type ([`backend/lib/fila.ts`](backend/lib/fila.ts)), so no extra broker is needed.
+- **Multi-tenant with roles.** Data is isolated per pousada through a membership table, and one user can hold different roles across several properties.
+- **Guest documents are encrypted.** AES-256-GCM, with an HMAC index so a document can be looked up without decrypting the table ([`backend/utils/crypto.ts`](backend/utils/crypto.ts)).
+- **Deploys are gated by tests.** CI runs the backend suite (454 tests) against a real PostgreSQL 16, plus a dependency audit; the image is only built and published after both pass, and a final job checks production after the rollout ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)).
+
 ## Features
 
 - **Occupancy map**: rooms × days grid (half-day columns so same-day turnover sits side by side), click an empty slot to book.
@@ -614,6 +622,10 @@ conversation that produced it:
   prerequisites, the architecture (fixed read-only tools with the tenant injected
   server-side — never text-to-SQL, never RAG), why CPF must not enter the model
   context, and the cost model.
+
+## How this was built
+
+Built with Claude Code as a coding assistant, which is why a `claude` account appears among the contributors. Every change went through a pull request with the CI above (tests against a real database, type checks and an audit) before reaching production.
 
 ## License
 
