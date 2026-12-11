@@ -625,7 +625,7 @@ conversation that produced it:
 
 ## How this was built
 
-Built with Claude Code as a coding assistant, which is why a `claude` account appears among the contributors. Every change went through a pull request with the CI above (tests against a real database, type checks and an audit) before reaching production.
+Built with Claude Code as a coding assistant, which is why a `claude` account appears among the contributors. The first commits, from February to May 2026, were pushed straight to `main`, some from the server, when the only gate was the TypeScript build. Since October 2026 every change goes through a pull request with the CI above (tests against a real database, type checks and an audit) before reaching production.
 
 ## License
 
