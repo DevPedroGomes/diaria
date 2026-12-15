@@ -7,7 +7,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { temBanco } from './helpers/banco.js';
-import { subirApp, type AppDeTeste } from './helpers/app.js';
+import { esperar, subirApp, type AppDeTeste } from './helpers/app.js';
 import type { Cliente } from './helpers/cliente.js';
 
 const CPF = '52998224725';
@@ -17,7 +17,7 @@ const linhas = (csv: unknown) => String(csv).replace(/^﻿/, '').split('\r\n');
 
 describe('exportação dos dados da pousada', { skip: !temBanco && 'DATABASE_URL não definida' }, () => {
   let t: AppDeTeste;
-  let dono: Cliente, recep: Cliente, aud: Cliente, outro: Cliente;
+  let dono: Cliente, recep: Cliente, aud: Cliente, outro: Cliente, admin: Cliente, balcao: Cliente;
   let pousada: number, reserva: number;
 
   before(async () => {
@@ -27,6 +27,8 @@ describe('exportação dos dados da pousada', { skip: !temBanco && 'DATABASE_URL
     pousada = await t.pousada(dono, 'Pousada Exporta');
     recep = await t.membro(dono, pousada, 'recep@exporta.com', 'recepcao');
     aud = await t.membro(dono, pousada, 'aud@exporta.com', 'auditoria');
+    admin = await t.membro(dono, pousada, 'admin.trilha@exporta.com', 'admin');
+    balcao = await t.membro(dono, pousada, 'recep.trilha@exporta.com', 'recepcao');
     outro = await t.usuario('dono@outra.com', 'Dono da Outra');
     await t.pousada(outro, 'Outra Pousada');
 
@@ -94,17 +96,17 @@ describe('exportação dos dados da pousada', { skip: !temBanco && 'DATABASE_URL
   });
 
   it('cada exportação fica registrada com quem fez, quantas linhas e se foi mascarada', async () => {
-    await semLimite();
-    await t.pool.query(`DELETE FROM auditoria WHERE action LIKE 'export_%'`);
-    for (const rota of ROTAS) await dono.req('GET', rota);
-    await recep.req('GET', '/api/exportacao/hospedes');
-    const { rows } = await t.pool.query(
-      `SELECT a.action, a.details, u.email FROM auditoria a JOIN "user" u ON u.id = a.user_id WHERE a.action LIKE 'export_%' ORDER BY a.id`);
+    // Pessoas só deste teste: o registro sai sem await, e o dos anteriores pode chegar agora.
+    for (const rota of ROTAS) await admin.req('GET', rota);
+    await balcao.req('GET', '/api/exportacao/hospedes');
+    const rows = await esperar(async () => (await t.pool.query(
+      `SELECT a.action, a.details, u.email FROM auditoria a JOIN "user" u ON u.id = a.user_id
+        WHERE a.action LIKE 'export_%' AND u.email LIKE '%.trilha@exporta.com' ORDER BY u.email, a.action`)).rows, (r) => r.length >= 4);
     assert.deepEqual(rows.map((r) => [r.action, r.email, r.details.rowCount, r.details.masked, r.details.pousadaId]), [
-      ['export_reservas', 'dono@exporta.com', 1, false, pousada],
-      ['export_hospedes', 'dono@exporta.com', 1, false, pousada],
-      ['export_fichas', 'dono@exporta.com', 2, false, pousada],
-      ['export_hospedes', 'recep@exporta.com', 1, true, pousada],
+      ['export_fichas', 'admin.trilha@exporta.com', 2, false, pousada],
+      ['export_hospedes', 'admin.trilha@exporta.com', 1, false, pousada],
+      ['export_reservas', 'admin.trilha@exporta.com', 1, false, pousada],
+      ['export_hospedes', 'recep.trilha@exporta.com', 1, true, pousada],
     ]);
   });
 

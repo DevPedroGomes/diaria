@@ -5,7 +5,7 @@
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { temBanco } from './helpers/banco.js';
-import { subirApp, type AppDeTeste } from './helpers/app.js';
+import { esperar, subirApp, type AppDeTeste } from './helpers/app.js';
 import type { Cliente } from './helpers/cliente.js';
 
 const CPF = '529.982.247-25';
@@ -87,10 +87,11 @@ describe('contratação', { skip: !temBanco && 'DATABASE_URL não definida' }, (
 
   it('o documento não fica no nosso banco nem na auditoria', async () => {
     await assinar(dona, { plano: 'essencial', documento: CPF });
-    await new Promise((ok) => setTimeout(ok, 50));
-    const { rows } = await t.pool.query(`SELECT (SELECT json_agg(a) FROM auditoria a)::text || (SELECT json_agg(s) FROM assinaturas s)::text AS tudo`);
-    assert.ok(rows[0].tudo.includes('checkout_iniciado'));
-    assert.ok(!rows[0].tudo.includes('52998224725'));
+    const tudo = await esperar(async () => String((await t.pool.query(
+      `SELECT (SELECT json_agg(a) FROM auditoria a)::text || (SELECT json_agg(s) FROM assinaturas s)::text AS tudo`)).rows[0].tudo),
+    (v) => v.includes('checkout_iniciado'));
+    assert.ok(tudo.includes('checkout_iniciado'));
+    assert.ok(!tudo.includes('52998224725'));
   });
 
   it('pousada de 40 quartos cria, testa e assina o Rede; os planos menores são recusados antes de cobrar', async () => {

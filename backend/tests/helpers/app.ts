@@ -14,6 +14,21 @@ import { Cliente } from './cliente.js';
 
 const SENHA = 'senha-forte-123';
 
+/**
+ * Repete a leitura até a condição valer, por até 5 s, e devolve a última. Para o
+ * que a rota grava depois de responder (auditoria, e-mail): consultar logo em
+ * seguida passa na máquina rápida e falha no CI.
+ */
+export async function esperar<T>(ler: () => Promise<T>, pronto: (v: T) => boolean): Promise<T> {
+  const limite = Date.now() + 5000;
+  let valor = await ler();
+  while (!pronto(valor) && Date.now() < limite) {
+    await new Promise((ok) => setTimeout(ok, 25));
+    valor = await ler();
+  }
+  return valor;
+}
+
 export interface AppDeTeste {
   base: string;
   pool: Pool;

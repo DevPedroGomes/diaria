@@ -4,7 +4,7 @@
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { temBanco } from './helpers/banco.js';
-import { subirApp, type AppDeTeste } from './helpers/app.js';
+import { esperar, subirApp, type AppDeTeste } from './helpers/app.js';
 
 type Email = { para: string; assunto: string; html: string; chave?: string };
 
@@ -48,7 +48,7 @@ describe('avisos do teste de 14 dias', { skip: !temBanco && 'DATABASE_URL não d
     const dona = await t.usuario('dona@trial.com', 'Dona <b>Trial</b>');
     caixa = []; // o cadastro manda o de confirmação
     await t.pousada(dona, 'Pousada "Sol" & Mar');
-    for (let i = 0; i < 50 && !caixa.length; i++) await new Promise((ok) => setTimeout(ok, 20));
+    await esperar(async () => caixa.length, (n) => n > 0);
     assert.equal(caixa.length, 1);
     assert.equal(caixa[0].para, 'dona@trial.com');
     const fim = new Date(Date.now() + 14 * 864e5).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
