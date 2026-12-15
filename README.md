@@ -259,7 +259,7 @@ Rate limiting
 - Sign-up has its own limiter (5 / hour) that does **not** skip successful requests — otherwise creating real accounts was unlimited.
 - All IP-based limiters key on the **/64 prefix** for IPv6 (`utils/rede.ts`). Keying on the full address gave any attacker with an IPv6 block an effectively unlimited budget.
 - Per-user authenticated limiter: 2000 requests / hour, keyed by `req.user.id`.
-- CSV export: 5 requests / hour per user.
+- CSV export: 5 requests / hour per user, per file.
 
 Session hygiene
 
@@ -286,13 +286,14 @@ Reservations
 - Idempotency guard: identical (guest + room + dates) within 30s returns the existing reservation (double-click).
 - Soft delete (`deleted_at`); `DELETE` requires `admin` or owner.
 
-CSV export (`backend/routes/reservas.ts`)
+CSV export (`backend/routes/exportacao.ts`)
 
-- Authorized to `admin`, `recepcao`, `auditoria`, plus owner. Limit 5000 rows.
-- Customer-supplied fields (`nome`, `observacoes`, `email`, `nacionalidade`) are prefixed with `'` when starting with `=`, `+`, `-`, `@`, tab, or CR — blocks formula injection in Excel / LibreOffice / Sheets.
+- Reservations, guests and registration forms (FNRH, one row per person). Mounted without the subscription guard: an expired, canceled or past-due account can still take its data out, while the rest of the operation stays blocked.
+- Authorized to `admin`, `recepcao`, `auditoria`, plus owner; forms are not available to `auditoria`. No row cap.
+- Text cells are prefixed with `'` when starting with `=`, `+`, `-`, `@`, tab, or CR — blocks formula injection in Excel / LibreOffice / Sheets.
 - Guest document is masked (`***.***.***-NN` for CPF, last 3 characters otherwise) for everyone except admins and owner.
 - CRLF line endings (Excel-friendly).
-- Each export inserts an audit log row (`export_reservas`, with `rowCount` and `masked` flag).
+- Each export inserts an audit log row (`export_reservas`, `export_hospedes`, `export_fichas`, with `rowCount`, `masked` and `pousadaId`).
 
 CPF protection (`backend/utils/crypto.ts`)
 
@@ -451,7 +452,7 @@ POST   /api/auth/change-email           evicts other sessions on success
 POST   /api/auth/send-verification-email re-send the verification link (5 / hour per IP)
 GET    /api/auth/verify-email           consume the verification token
 POST   /api/auth/sign-in/social         Google OAuth start (when configured)
-GET    /api/config                      public install info for the login screen ({ google })
+GET    /api/config                      public install info ({ google, whatsapp, atendenteVirtual })
 ```
 
 ### Reservations (auth + active pousada + subscription in good standing)
@@ -459,7 +460,9 @@ GET    /api/config                      public install info for the login screen
 ```
 GET    /api/reservas                          list, paginated (max 200/page), CPF always masked
 GET    /api/reservas/agenda?data=&dias=       arrivals, departures, in-house and upcoming arrivals
-GET    /api/reservas/export                   CSV (max 5000 rows, 5/hour); full CPF only for admin/owner
+GET    /api/reservas/export                   CSV (5/hour); full CPF only for admin/owner; works without an active subscription
+GET    /api/exportacao/hospedes               guests as CSV, same rules
+GET    /api/exportacao/fichas                 registration forms as CSV, same rules (not for auditoria)
 GET    /api/reservas/:id                      detail; full CPF for owner/admin/reception (audited), masked for auditoria
 GET    /api/reservas/:id/auditoria            audit history
 GET    /api/reservas/disponibilidade/:quarto  availability (conflicts return only id/name/room/dates/status)

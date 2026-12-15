@@ -18,7 +18,8 @@ import { urlDoApp } from '../utils/origens.js';
 import { excedeLimiteDeQuartos, excedeLimiteDeUsuarios, requerAssinaturaAtiva } from '../middleware/assinatura.js';
 import { param } from '../utils/http.js';
 import { MENSAGEM_SO_DONO_ADMIN, podeAtribuirPapel } from '../utils/papeis.js';
-import { contextoDaRequisicao, registrarInicioDoTrial } from '../lib/conversoes.js';
+import { contextoDaRequisicao } from '../lib/conversoes.js';
+import { aoIniciarTrial } from '../lib/inicioDoTrial.js';
 
 const router = Router();
 
@@ -93,9 +94,7 @@ router.post('/', async (req: Request, res: Response) => {
       configuracoes: dadosSanitizados.configuracoes,
     }, req.user!.id, { aplicarLimites: billingHabilitado() });
 
-    // Início do trial para a Meta (com consentimento). Falha não afeta a criação.
-    registrarInicioDoTrial(req.user!.id, pousada.id, contextoDaRequisicao(req))
-      .catch((err) => console.error('[Conversões] trial:', err));
+    aoIniciarTrial(req.user!.id, pousada.id, contextoDaRequisicao(req));
 
     res.status(201).json({
       sucesso: true,

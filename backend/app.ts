@@ -15,6 +15,7 @@ import quartoRoutes from './routes/quartos.js';
 import hospedeRoutes from './routes/hospedes.js';
 import tarifaRoutes from './routes/tarifas.js';
 import icalRoutes from './routes/ical.js';
+import exportacaoRoutes, { exportarReservas } from './routes/exportacao.js';
 import relatorioRoutes from './routes/relatorios.js';
 import publicoRoutes from './routes/publico.js';
 import webhookPixRoutes from './routes/webhookPix.js';
@@ -29,6 +30,8 @@ import { chaveDeRateLimit } from './utils/rede.js';
 import { criarLimitador } from './utils/limitadores.js';
 import { origensPermitidas } from './utils/origens.js';
 import { requerAssinaturaAtiva } from './middleware/assinatura.js';
+import { agenteConfigurado } from './lib/llm.js';
+import { metaConfigurada } from './lib/metaWhatsapp.js';
 import { requestId } from './lib/observabilidade.js';
 import { exigirOrigemConfiavel } from './middleware/origemConfiavel.js';
 
@@ -263,6 +266,10 @@ app.use('/api/publico', publicoRoutes);
 // Avisos de pagamento Pix (gateway): token secreto da pousada no endereço.
 app.use('/api/webhooks/pix', webhookPixRoutes);
 app.use('/api/convites', conviteRoutes);
+// Antes de /api/reservas e sem requerAssinaturaAtiva: quem não paga mais ainda
+// leva os próprios dados. Ver routes/exportacao.ts.
+app.get('/api/reservas/export', authMiddleware, userLimiter, requirePousada, ...exportarReservas);
+app.use('/api/exportacao', authMiddleware, userLimiter, requirePousada, exportacaoRoutes);
 app.use('/api/reservas', authMiddleware, userLimiter, requirePousada, requerAssinaturaAtiva, reservaRoutes);
 app.use('/api/hospedes', authMiddleware, userLimiter, requirePousada, requerAssinaturaAtiva, hospedeRoutes);
 app.use('/api/pousadas', authMiddleware, userLimiter, pousadaRoutes);
@@ -308,9 +315,16 @@ app.get('/', (req, res) => {
 
 // Liveness: o processo está de pé e o event loop responde. É o que o Docker
 // consulta — uma oscilação do banco não deve tirar o container do Traefik.
-// O que o navegador precisa saber da instalação antes do login (nada secreto).
+// O que a tela precisa saber da instalação antes do login (nada secreto).
 app.get('/api/config', (_req, res) => {
-  res.json({ sucesso: true, google: googleConfigurado });
+  res.json({
+    sucesso: true,
+    google: googleConfigurado,
+    // Sem as chaves, o menu do WhatsApp some e a página pública não promete o
+    // atendente virtual (frontend/lib/recursos.ts).
+    whatsapp: metaConfigurada(),
+    atendenteVirtual: metaConfigurada() && agenteConfigurado(),
+  });
 });
 
 // `version` é o commit da imagem (APP_VERSION, gravado no build): é o que o CI

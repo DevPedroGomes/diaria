@@ -7,13 +7,19 @@ import { CenaDaPorta } from "../components/landing/CenaDaPorta"
 import { MarcaDiaria } from "../components/landing/MarcaDiaria"
 import { PreferenciasDeCookies } from "../components/legal/PreferenciasDeCookies"
 import { DIAS_DE_TRIAL, PLANOS_PUBLICOS } from "../lib/planos-publicos"
+import { lerRecursos } from "../lib/recursos"
+import { hojeNaPousada } from "../lib/status"
 
 /**
  * Página pública, renderizada no servidor e sem JavaScript de animação.
  *
  * Só promete o que o produto entrega hoje, com os limites escritos: iCal tem
- * janela de horas e a FNRH é coletada, não enviada ao governo.
+ * janela de horas, a FNRH é coletada e não enviada ao governo, e o atendente
+ * virtual só aparece quando a instalação o tem ligado.
  */
+
+/** Estática, refeita a cada hora: o mapa de exemplo acompanha o dia de hoje. */
+export const revalidate = 3600
 
 const URL_APP = process.env.NEXT_PUBLIC_APP_URL || "https://diaria.gomio.com.br"
 const CONTATO = process.env.NEXT_PUBLIC_CONTATO_EMAIL || ""
@@ -33,8 +39,11 @@ export const metadata: Metadata = {
   },
 }
 
+const ATENDENTE_VIRTUAL =
+  " Com a API oficial ligada, um atendente virtual responde disponibilidade fora de hora e passa o resto para a equipe."
+
 /** Um dia de exemplo: é a sequência real das tarefas da recepção. */
-const dia = [
+const diaNaRecepcao = (atendenteVirtual: boolean) => [
   {
     hora: "07:12",
     titulo: "O sinal caiu antes do café.",
@@ -58,7 +67,7 @@ const dia = [
   {
     hora: "19:30",
     titulo: "Mensagem pronta no WhatsApp.",
-    texto: "Confirmação, instruções de chegada e agradecimento com um toque, do seu próprio número. Com a API oficial ligada, um atendente virtual responde disponibilidade fora de hora e passa o resto para a equipe.",
+    texto: `Confirmação, instruções de chegada e agradecimento com um toque, do seu próprio número.${atendenteVirtual ? ATENDENTE_VIRTUAL : ""}`,
   },
   {
     hora: "23:10",
@@ -75,8 +84,8 @@ const faq = [
   ["Minha equipe pode usar ao mesmo tempo?", "Pode, do computador ou do celular. Cada pessoa vê o que o papel dela permite: recepção, administração ou auditoria."],
   ["Quantos quartos posso cadastrar?", "Até 10 no Essencial, 25 no Pousada e 100 no Rede, em até 3 propriedades."],
   ["Consigo trazer minhas reservas do Excel?", "Sim. Salve a planilha como CSV e importe. O sistema mostra uma prévia, aponta as linhas com problema e só grava depois da sua conferência."],
-  ["E os dados dos meus hóspedes?", "CPF e ficha de hóspede ficam cifrados, e cada visualização do documento fica registrada. Você exporta suas reservas ou exclui a conta quando quiser."],
-  ["Posso cancelar quando quiser?", "Sim, sem fidelidade. E você exporta suas reservas em planilha a qualquer momento."],
+  ["E os dados dos meus hóspedes?", "CPF e ficha de hóspede ficam cifrados, e cada visualização do documento fica registrada. Você exporta tudo ou exclui a conta quando quiser."],
+  ["Posso cancelar quando quiser?", "Sim, sem fidelidade. E você baixa reservas, hóspedes e fichas em planilha a qualquer momento, mesmo depois do fim da assinatura."],
 ]
 
 const jsonLd = {
@@ -94,7 +103,8 @@ const jsonLd = {
   })),
 }
 
-export default function Home() {
+export default async function Home() {
+  const { atendenteVirtual } = await lerRecursos({ next: { revalidate } })
   return (
     <div className="landing">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
@@ -115,7 +125,7 @@ export default function Home() {
       </header>
 
       <main id="conteudo">
-        <CenaDaPorta />
+        <CenaDaPorta hoje={hojeNaPousada()} />
 
         <section id="dia" className="dia" aria-labelledby="dia-titulo">
           <div className="dia-palco">
@@ -125,7 +135,7 @@ export default function Home() {
                 <h2 id="dia-titulo">Um dia na recepção, sem caderno.</h2>
                 <p>Um dia de exemplo, com o que o Diária já faz hoje.</p>
               </div>
-              {dia.map((m) => (
+              {diaNaRecepcao(atendenteVirtual).map((m) => (
                 <article key={m.hora} className="momento">
                   <p className="momento-hora"><time>{m.hora}</time></p>
                   <h3>{m.titulo}</h3>

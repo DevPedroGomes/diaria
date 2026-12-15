@@ -255,7 +255,8 @@ export class ReservaModel {
 
     const data = await selecionarReservas()
       .where(and(...conditions))
-      .orderBy(reservas.dataEntrada)
+      // O id desempata: sem ele, reservas do mesmo dia trocam de página entre consultas.
+      .orderBy(reservas.dataEntrada, reservas.id)
       .limit(limit)
       .offset(offset);
 
@@ -263,6 +264,17 @@ export class ReservaModel {
       data: data.map((r) => this.paraApi(this.decifrar(r), !cpfCompleto)),
       count: countResult?.count || 0,
     };
+  }
+
+  /** Todas as reservas do filtro, sem teto: lê página a página até acabar. */
+  static async exportar(filtro: Omit<ListarOptions, 'page' | 'limit'>): Promise<ReservaComCriador[]> {
+    const limit = 2000;
+    const todas: ReservaComCriador[] = [];
+    for (let page = 1; ; page++) {
+      const { data } = await this.listarTodas({ ...filtro, page, limit });
+      todas.push(...data);
+      if (data.length < limit) return todas;
+    }
   }
 
   /**

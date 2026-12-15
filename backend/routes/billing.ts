@@ -5,8 +5,10 @@ import PousadaModel from '../models/Pousada.js';
 import AuditoriaModel from '../models/Auditoria.js';
 import { requireOwner } from '../middleware/auth.js';
 import { billingHabilitado, stripe } from '../lib/stripe.js';
-import { PLANOS, ehCiclo, ehCodigoPlano, planosVendaveis, stripePriceId } from '../config/planos.js';
-import { limitesVigentes, motivosParaNaoCaber, temAssinaturaViva } from '../utils/assinatura.js';
+import { PLANOS, ehCiclo, ehCodigoPlano, planosVendaveis, stripePriceId, type CodigoPlano } from '../config/planos.js';
+import { limitesVigentes, motivosParaNaoCaber, temAssinaturaViva, type UsoAtual } from '../utils/assinatura.js';
+import { lerDocumentoFiscal } from '../utils/documentoFiscal.js';
+import { abrirCheckout, customerDaPousada, metadataDaAssinatura } from '../lib/checkout.js';
 import { aplicarAssinaturaAgora } from './stripe-webhook.js';
 import { urlDoApp } from '../utils/origens.js';
 import { chaveDeRateLimit } from '../utils/rede.js';
@@ -61,6 +63,18 @@ function recusarJaAssina(res: Response, status: string) {
   });
 }
 
+/** O uso de hoje estoura os limites do plano escolhido? Responde 409 com o motivo. */
+function recusarSeNaoCabe(uso: UsoAtual, plano: CodigoPlano, res: Response): boolean {
+  const motivos = motivosParaNaoCaber(uso, limitesVigentes({ status: 'ativa', plano }));
+  if (motivos.length === 0) return false;
+  res.status(409).json({
+    sucesso: false,
+    codigo: 'BILLING_NAO_CABE',
+    mensagem: `O plano ${PLANOS[plano].nome} não comporta o uso atual: ${motivos.join('; ')}.`,
+  });
+  return true;
+}
+
 /**
  * GET /api/billing/situacao
  * Estado da assinatura do tenant ativo. Base do banner de trial e da tela de
@@ -100,7 +114,7 @@ router.get('/situacao', async (req: Request, res: Response) => {
       diasRestantes: situacao.veredito.liberado ? situacao.veredito.diasRestantes ?? null : 0,
     },
     limites: situacao.limites,
-    uso: { usuarios: situacao.usuarios, pousadas: situacao.pousadasDoDono },
+    uso: { quartos: situacao.quartos, usuarios: situacao.usuarios, pousadas: situacao.pousadasDoDono },
   });
 });
 
@@ -151,11 +165,18 @@ router.post('/checkout', requireOwner, limiteDeSessao, async (req: Request, res:
       mensagem: 'Este plano ainda não está disponível para contratação.',
     });
   }
+  const documento = lerDocumentoFiscal(req.body.documento);
+  if (!documento) {
+    return res.status(400).json({
+      sucesso: false, codigo: 'BILLING_DOCUMENTO', mensagem: 'Informe um CPF ou CNPJ válido para a nota fiscal.',
+    });
+  }
 
   try {
-    const [pousada, assinatura] = await Promise.all([
+    const [pousada, assinatura, uso] = await Promise.all([
       PousadaModel.buscarPorId(pousadaId),
       AssinaturaModel.buscarPorPousada(pousadaId),
+      AssinaturaModel.usoDaPousada(pousadaId, pousadaId),
     ]);
     if (!pousada) {
       return res.status(404).json({ sucesso: false, mensagem: 'Pousada não encontrada' });
@@ -173,26 +194,13 @@ router.post('/checkout', requireOwner, limiteDeSessao, async (req: Request, res:
       return recusarJaAssina(res, assinatura.status);
     }
 
-    // Reaproveita o customer se já existe — criar um novo a cada checkout
-    // espalharia o histórico de cobrança do mesmo cliente por vários registros
-    // no Stripe.
-    let customerId = assinatura?.stripeCustomerId ?? null;
-    if (!customerId) {
-      const customer = await stripe().customers.create({
-        email: req.user!.email,
-        name: pousada.nome,
-        // Liga o registro do Stripe ao nosso tenant. É por aqui que o webhook
-        // reencontra a pousada quando o Stripe avisa de uma cobrança.
-        metadata: { pousada_id: String(pousadaId) },
-      }, {
-        // Dois cliques simultâneos geram a MESMA requisição: o Stripe devolve
-        // o mesmo customer em vez de criar dois.
-        idempotencyKey: `customer-pousada-${pousadaId}`,
-      });
-      await AssinaturaModel.vincularCustomer(pousadaId, customer.id);
-      // Relê: se outra requisição venceu a corrida, vale o customer dela.
-      customerId = (await AssinaturaModel.buscarPorPousada(pousadaId))?.stripeCustomerId ?? customer.id;
-    }
+    // O teste aceita mais quartos que o Essencial e o Pousada. Sem esta conta, a
+    // pessoa pagaria um plano em que não cabe e seria bloqueada logo depois.
+    if (recusarSeNaoCabe(uso, plano, res)) return;
+
+    const customerId = await customerDaPousada(
+      { id: pousadaId, nome: pousada.nome, stripeCustomerId: assinatura?.stripeCustomerId ?? null }, req.user!.email,
+    );
 
     // O banco pode estar atrás do Stripe (webhook atrasado ou perdido). Quem
     // manda em "já assina" é o Stripe, e aproveita para acertar o estado local.
@@ -204,37 +212,7 @@ router.post('/checkout', requireOwner, limiteDeSessao, async (req: Request, res:
       return recusarJaAssina(res, local?.status ?? 'ativa');
     }
 
-    const appUrl = urlDoApp();
-    // Mesma pousada + plano + ciclo no mesmo minuto = a mesma sessão. Impede
-    // que um duplo clique abra duas sessões que, pagas, virariam duas
-    // assinaturas.
-    const janela = Math.floor(Date.now() / 60_000);
-    const chave = `checkout-${pousadaId}-${plano}-${ciclo}-${janela}`;
-
-    // Sessão de checkout fica aberta por até 24h, e cada uma paga vira uma
-    // assinatura. Só pode existir uma. A chave preserva o duplo clique: expirar a
-    // sessão da mesma chave faria o Stripe repetir a resposta com a sessão morta.
-    const abertas = await stripe().checkout.sessions.list({ customer: customerId, status: 'open', limit: 100 });
-    const mesma = abertas.data.find((s) => s.metadata?.chave === chave);
-    if (mesma?.url) return res.json({ sucesso: true, url: mesma.url });
-    for (const aberta of abertas.data) {
-      await stripe().checkout.sessions.expire(aberta.id);
-    }
-
-    const sessao = await stripe().checkout.sessions.create({
-      mode: 'subscription',
-      customer: customerId,
-      line_items: [{ price: priceId, quantity: 1 }],
-      locale: 'pt-BR',
-      // O trial de 14 dias já foi consumido antes do checkout (é nosso, sem
-      // cartão), então aqui a cobrança começa imediatamente.
-      subscription_data: { metadata: { pousada_id: String(pousadaId), plano, ciclo } },
-      metadata: { chave },
-      success_url: `${appUrl}/assinatura?status=sucesso`,
-      cancel_url: `${appUrl}/assinatura?status=cancelado`,
-    }, {
-      idempotencyKey: chave,
-    });
+    const url = await abrirCheckout({ pousadaId, customerId, priceId, plano, ciclo, documento });
 
     // IP e user agent para o evento de assinatura, que sai do webhook sem navegador.
     guardarContextoDoCheckout(pousadaId, contextoDaRequisicao(req))
@@ -243,7 +221,7 @@ router.post('/checkout', requireOwner, limiteDeSessao, async (req: Request, res:
     AuditoriaModel.log(req.user!.id, 'checkout_iniciado', 'pousada', pousadaId, { plano, ciclo }, req.ip || null)
       .catch((e) => console.error('[Auditoria] checkout:', e.message));
 
-    res.json({ sucesso: true, url: sessao.url });
+    res.json({ sucesso: true, url });
   } catch (err) {
     console.error('[Billing] falha ao criar checkout:', err);
     res.status(502).json({ sucesso: false, mensagem: 'Não foi possível iniciar o pagamento. Tente novamente.' });
@@ -291,17 +269,8 @@ router.post('/trocar-plano', requireOwner, limiteDeSessao, async (req: Request, 
     return res.status(400).json({ sucesso: false, mensagem: 'Este já é o seu plano atual.' });
   }
 
-  const motivos = motivosParaNaoCaber(
-    { quartos: pousada?.numQuartos ?? 0, usuarios: situacao?.usuarios ?? 0, pousadas: situacao?.pousadasDoDono || 1 },
-    limitesVigentes({ status: 'ativa', plano }),
-  );
-  if (motivos.length > 0) {
-    return res.status(409).json({
-      sucesso: false,
-      codigo: 'BILLING_NAO_CABE',
-      mensagem: `Não é possível mudar para o plano ${PLANOS[plano].nome}: ${motivos.join('; ')}.`,
-    });
-  }
+  const uso = { quartos: pousada?.numQuartos ?? 0, usuarios: situacao?.usuarios ?? 0, pousadas: situacao?.pousadasDoDono || 1 };
+  if (recusarSeNaoCabe(uso, plano, res)) return;
 
   try {
     const atual = await stripe().subscriptions.retrieve(assinatura.stripeSubscriptionId);
@@ -313,7 +282,7 @@ router.post('/trocar-plano', requireOwner, limiteDeSessao, async (req: Request, 
       // Cobra/credita a diferença proporcional. Trocar mensal<->anual faz o
       // Stripe faturar na hora, como esperado.
       proration_behavior: 'create_prorations',
-      metadata: { pousada_id: String(pousadaId), plano, ciclo },
+      metadata: metadataDaAssinatura(pousadaId, plano, ciclo),
     });
 
     // A tela reflete na hora; o webhook que chegar depois reaplica o mesmo.

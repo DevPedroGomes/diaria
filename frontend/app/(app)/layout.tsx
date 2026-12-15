@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation"
 import { ProvedorApp, useApp } from "../../components/app/ContextoApp"
 import { DashboardHeader } from "../../components/dashboard/DashboardHeader"
 import { AvisoAssinatura } from "../../components/billing/AvisoAssinatura"
+import { ExportarDados } from "../../components/conta/ExportarDados"
 import { Button } from "../../components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card"
 import { cn } from "../../lib/utils"
@@ -25,7 +26,7 @@ function Carregando() {
 function Moldura({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
-  const { auth, assinatura } = useApp()
+  const { auth, assinatura, recursos } = useApp()
   const { isAuthenticated, authLoading, pousada, pousadaLoading, user, pousadas, logout, trocarPousada, message, setMessage } = auth
 
   // Guardas da área logada: sem sessão vai para o login (e volta para onde
@@ -58,6 +59,7 @@ function Moldura({ children }: { children: React.ReactNode }) {
         user={user}
         pousada={pousada}
         pousadas={pousadas}
+        whatsappDisponivel={recursos?.whatsapp === true}
         onLogout={logout}
         onTrocarPousada={trocarPousada}
       />
@@ -82,8 +84,12 @@ function Moldura({ children }: { children: React.ReactNode }) {
                 tudo volta exatamente como estava.
               </CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-6">
               <Link href="/assinatura"><Button>Ver planos</Button></Link>
+              <div className="space-y-3 border-t border-border pt-5">
+                <p className="text-sm font-medium">Baixar os dados da pousada</p>
+                <ExportarDados />
+              </div>
             </CardContent>
           </Card>
         ) : (

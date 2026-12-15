@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useMemo, useEffect, useRef } from "react"
 import { API_URL, authenticatedFetch, NetworkError } from "../lib/api"
+import { baixarCsv } from "../lib/baixar"
 import { normalizarCpf, isDataNoPassado, formatarData } from "../lib/formatters"
 import type { Reserva, Auditoria, PaginationMeta, FiltersState, Message } from "../lib/types"
 import { STATUS_QUE_OCUPAM } from "../lib/status"
@@ -185,47 +186,18 @@ export function useReservations(isAuthenticated: boolean = false, pousadaId?: nu
     if (!isAuthenticated) return
     setExporting(true)
 
-    try {
-      const params = new URLSearchParams()
-      if (filters.status) params.append("status", filters.status)
-      if (filters.data_inicio && filters.data_fim) {
-        params.append("data_inicio", filters.data_inicio)
-        params.append("data_fim", filters.data_fim)
-      }
-      if (filters.pago) params.append("pago", filters.pago)
-      if (filters.search) params.append("search", filters.search)
-
-      const url = `${API_URL}/reservas/export${params.toString() ? `?${params.toString()}` : ""}`
-      const response = await authenticatedFetch(url)
-
-      // Sem esta checagem, um 429 (limite de 5 exportações/hora) fazia o
-      // navegador BAIXAR o JSON de erro com o nome reservas.csv — o usuário
-      // abria a planilha e encontrava uma mensagem de erro dentro.
-      if (!response.ok) {
-        let mensagem = `Não foi possível exportar (erro ${response.status}).`
-        try {
-          const corpo = await response.json()
-          if (corpo?.mensagem) mensagem = corpo.mensagem
-        } catch {
-          /* corpo não era JSON — mantém a mensagem genérica */
-        }
-        setError(mensagem)
-        return
-      }
-
-      const text = await response.text()
-      const blob = new Blob([text], { type: "text/csv;charset=utf-8;" })
-      const link = document.createElement("a")
-      link.href = URL.createObjectURL(blob)
-      link.download = "reservas.csv"
-      link.click()
-      URL.revokeObjectURL(link.href)
-    } catch (error) {
-      console.error("Erro ao exportar CSV", error)
-      setError("Erro ao exportar CSV.")
-    } finally {
-      setExporting(false)
+    const params = new URLSearchParams()
+    if (filters.status) params.append("status", filters.status)
+    if (filters.data_inicio && filters.data_fim) {
+      params.append("data_inicio", filters.data_inicio)
+      params.append("data_fim", filters.data_fim)
     }
+    if (filters.pago) params.append("pago", filters.pago)
+    if (filters.search) params.append("search", filters.search)
+
+    const erro = await baixarCsv(`/reservas/export?${params}`, "reservas.csv")
+    if (erro) setError(erro)
+    setExporting(false)
   }, [isAuthenticated, filters])
 
   // Editar reserva (carregar dados)

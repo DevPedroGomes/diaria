@@ -13,6 +13,8 @@ interface DashboardHeaderProps {
   user: Usuario | null
   pousada: Pousada | null
   pousadas: UserPousada[]
+  /** A instalação tem as chaves da Meta? Sem elas não há conversa para mostrar. */
+  whatsappDisponivel: boolean
   onLogout: () => void
   onTrocarPousada: (pousadaId: number) => Promise<boolean>
 }
@@ -33,7 +35,7 @@ const ICONES = {
  * o "voltar" do navegador funciona e recarregar não joga a pessoa de volta
  * para o painel (antes a tela atual era só um estado em memória).
  */
-export function DashboardHeader({ user, pousada, pousadas, onLogout, onTrocarPousada }: DashboardHeaderProps) {
+export function DashboardHeader({ user, pousada, pousadas, whatsappDisponivel, onLogout, onTrocarPousada }: DashboardHeaderProps) {
   const pathname = usePathname()
   const router = useRouter()
   const [switcherOpen, setSwitcherOpen] = useState(false)
@@ -53,7 +55,7 @@ export function DashboardHeader({ user, pousada, pousadas, onLogout, onTrocarPou
     { href: "/reservas", label: "Reservas", icon: ICONES.reservas },
     { href: "/hospedes", label: "Hóspedes", icon: ICONES.hospedes },
     { href: "/quartos", label: "Quartos", icon: ICONES.quartos },
-    ...(podeAtender ? [{ href: "/whatsapp", label: "WhatsApp", icon: ICONES.whatsapp }] : []),
+    ...(podeAtender && whatsappDisponivel ? [{ href: "/whatsapp", label: "WhatsApp", icon: ICONES.whatsapp }] : []),
     ...(podeVerRelatorios ? [{ href: "/relatorios", label: "Relatórios", icon: ICONES.relatorios }] : []),
     ...(podeVerConfiguracoes ? [{ href: "/configuracoes", label: "Configurações", icon: ICONES.config }] : []),
   ]

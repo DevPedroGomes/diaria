@@ -1,6 +1,4 @@
 import { Router, Request, Response, NextFunction } from 'express';
-import { criarLimitador } from '../utils/limitadores.js';
-import { chaveDeRateLimit } from '../utils/rede.js';
 import ReservaModel, { ConflitoDeReserva, camposDaTransicao } from '../models/Reserva.js';
 import type { NewReserva } from '../db/schema.js';
 import { podeTransitar, ROTULO_STATUS, STATUS_RESERVA } from '../utils/status.js';
@@ -22,32 +20,10 @@ const router = Router();
 /** Status em que a reserva deixa de valer: as cobranças Pix abertas são anuladas. */
 const STATUS_ENCERRADOS = ['cancelada', 'no_show'];
 
-/**
- * Prefix CSV field with a leading apostrophe when the first char could trigger
- * formula execution in Excel/LibreOffice/Google Sheets. Defends against CSV
- * injection on imported customer-supplied fields (nome, observacoes).
- */
-function prefixoCsvSeguro(v: string): string {
-  if (!v) return v;
-  return /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
-}
-
 /** Quem opera a reserva vê o CPF completo no detalhe; auditoria vê mascarado. */
 function podeVerCpfCompleto(user: NonNullable<Request['user']>): boolean {
   return user.isOwner || user.role === 'admin' || user.role === 'recepcao';
 }
-
-// Narrow rate-limit for CSV export: 5 exports/hour per user (prevents bulk
-// PII exfiltration). Falls back to IP if user is somehow missing.
-const exportLimiter = criarLimitador('export', {
-  windowMs: 60 * 60 * 1000,
-  max: 5,
-  keyGenerator: (req: any) => req.user?.id || chaveDeRateLimit(req.ip),
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { sucesso: false, mensagem: 'Limite de exportações excedido. Tente novamente em 1 hora.' },
-});
-
 
 /**
  * O quarto existe nesta pousada?
@@ -131,77 +107,6 @@ router.get('/', authorize(['admin', 'recepcao', 'auditoria']), async (req: Reque
     });
   } catch (error) {
     next(new AppError('Erro ao listar reservas', 500, 'RES_006'));
-  }
-});
-
-// Export reservations as CSV
-router.get('/export', authorize(['admin', 'recepcao', 'auditoria']), exportLimiter, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { status, data_inicio, data_fim, pago, search = '' } = req.query;
-    const pagoBool = pago === 'true' ? true : pago === 'false' ? false : undefined;
-
-    const cpfCompletoNoCsv = req.user!.role === 'admin' || req.user!.isOwner === true;
-    const { data } = await ReservaModel.listarTodas({
-      cpfCompleto: cpfCompletoNoCsv,
-      page: 1,
-      limit: 5000,
-      search: search as string,
-      status: status as string | undefined,
-      pago: pagoBool,
-      data_inicio: data_inicio as string | undefined,
-      data_fim: data_fim as string | undefined,
-      pousada_id: req.user!.pousadaId!
-    });
-
-    // CPF completo no CSV só para admin e dono; os demais recebem mascarado.
-    const cpfMascarado = !cpfCompletoNoCsv;
-
-    // Fields where customer-supplied text must be neutralized vs CSV formula
-    // injection (Excel/Sheets evaluate cells starting with = + - @ tab CR).
-    const camposInjetaveis = new Set(['nome', 'observacoes', 'email', 'nacionalidade']);
-
-    const headers = [
-      'id', 'nome', 'tipoDocumento', 'documento', 'telefone', 'email', 'nacionalidade', 'quarto', 'dataEntrada', 'dataSaida',
-      'adultos', 'criancas', 'canal', 'valor', 'pago', 'status', 'observacoes',
-    ];
-    const linhas = data.map((r: any) =>
-      headers
-        .map((h) => {
-          let valor = r[h] === undefined || r[h] === null ? '' : r[h];
-
-          if (typeof valor === 'string') {
-            let texto = valor;
-            if (camposInjetaveis.has(h)) {
-              texto = prefixoCsvSeguro(texto);
-            }
-            texto = texto.replace(/"/g, '""');
-            return `"${texto}"`;
-          }
-          return `"${valor}"`;
-        })
-        .join(',')
-    );
-
-    // Excel expects CRLF line endings.
-    // BOM UTF-8 na frente: sem ele o Excel em pt-BR abre o arquivo em latin-1 e
-    // todo acento vira mojibake ("JosÃ©"), que é como o contador recebe.
-    const csv = '﻿' + [headers.join(','), ...linhas].join('\r\n');
-
-    // Audit the export so PII access is traceable (non-blocking).
-    AuditoriaModel.log(
-      req.user!.id,
-      'export_reservas',
-      'reserva',
-      0,
-      { rowCount: data.length, masked: cpfMascarado },
-      req.ip || null,
-    ).catch(err => console.error('[Auditoria] Erro ao registrar export:', err.message));
-
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="reservas.csv"');
-    return res.send(csv);
-  } catch (error) {
-    next(new AppError('Erro ao exportar reservas', 500, 'RES_006'));
   }
 });
 

@@ -11,6 +11,7 @@ import { useSession, handleSignOut } from '../../lib/auth-client';
 import { authenticatedFetch } from '../../lib/api';
 import { fixarPousadaDaAba } from '../../lib/tenant';
 import { rastrear } from '../../lib/medicao';
+import { PLANOS_PUBLICOS } from '../../lib/planos-publicos';
 import { SimboloPorta } from "../../components/landing/MarcaDiaria"
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
@@ -19,6 +20,9 @@ const ESTADOS = [
   'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA',
   'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO',
 ];
+
+const QUARTOS_SO_NO_REDE = 25;
+const PRECO_DO_REDE = PLANOS_PUBLICOS.find((p) => p.codigo === 'rede')!.mensal;
 
 /**
  * Onboarding em UM passo: nome e número de quartos.
@@ -142,7 +146,13 @@ export default function OnboardingPage() {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="num_quartos">Quantos quartos?</Label>
-              <Input id="num_quartos" type="number" min={1} max={100} value={quartos} onChange={(e) => setQuartos(e.target.value)} required />
+              <Input id="num_quartos" type="number" min={1} max={100} value={quartos} onChange={(e) => setQuartos(e.target.value)} required aria-describedby="num_quartos_ajuda" />
+              {!criandoOutra && Number(quartos) > QUARTOS_SO_NO_REDE && Number(quartos) <= 100 && (
+                <p id="num_quartos_ajuda" className="text-xs text-muted-foreground">
+                  O teste é o mesmo: 14 dias grátis, sem cartão. Depois dele, mais de {QUARTOS_SO_NO_REDE} quartos pedem o
+                  plano Rede, de R$&nbsp;{PRECO_DO_REDE} por mês.
+                </p>
+              )}
             </div>
             <div className="grid grid-cols-[1fr_6rem] gap-3">
               <div className="space-y-1.5">

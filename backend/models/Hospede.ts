@@ -381,6 +381,12 @@ export class HospedeModel {
     };
   }
 
+  /** Cadastro inteiro da pousada, para a planilha. */
+  static async exportar(pousadaId: number, mascarar: boolean) {
+    const todos = await db.select().from(hospedes).where(eq(hospedes.pousadaId, pousadaId)).orderBy(hospedes.id);
+    return todos.map((h) => this.paraApi(decifrar(h), mascarar));
+  }
+
   /** Reservas do hóspede, da mais recente para a mais antiga. */
   static async historico(id: number, pousadaId: number) {
     return db

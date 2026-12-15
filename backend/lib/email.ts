@@ -1,6 +1,8 @@
 import { Resend } from 'resend';
 import { enfileirar, FILAS, registrarTrabalhador } from './fila.js';
 import { mascararEmail } from '../utils/pii.js';
+import { TIMEZONE } from '../utils/datas.js';
+import { urlDoApp } from '../utils/origens.js';
 
 /**
  * E-mails transacionais (Resend), enviados pela fila com retentativa.
@@ -269,6 +271,70 @@ export async function enviarPixTardio(para: string[], d: { pousada: string; rese
   for (const email of para) await enfileirarEmail(email, assunto, html);
 }
 
+export type TipoDeAvisoDoTrial = 'boas_vindas' | 'faltam_3_dias' | 'fim';
+
+export interface DadosDoTrial {
+  /** Uma por pessoa e por aviso: o Resend descarta a repetição. */
+  chave: string;
+  nome: string;
+  pousada: string;
+  terminaEm: Date;
+  plano: { nome: string; precoMensalCentavos: number };
+}
+
+/** Os três e-mails do teste de 14 dias. Quem decide quando sai é jobs/trial.ts. */
+export async function enviarAvisoDoTrial(tipo: TipoDeAvisoDoTrial, para: string, d: DadosDoTrial): Promise<void> {
+  const painel = `${urlDoApp()}/painel`;
+  const planos = `${urlDoApp()}/assinatura`;
+  const pousada = `<strong>${escapeHtml(d.pousada)}</strong>`;
+  const ola = p(`Olá, ${escapeHtml(d.nome.split(' ')[0])}!`);
+  const data = d.terminaEm.toLocaleDateString('pt-BR', { timeZone: TIMEZONE, day: '2-digit', month: '2-digit', year: 'numeric' });
+  const preco = (d.plano.precoMensalCentavos / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const plano = p(`Para o tamanho da ${pousada} hoje, o plano indicado é o <strong>${d.plano.nome}</strong>, de ${preco} por mês, sem fidelidade.`);
+  const semCobranca = 'Você não cadastrou cartão, então nada será cobrado se não assinar.';
+  const dados = 'Seus dados ficam guardados, e você pode baixar reservas, hóspedes e fichas em Configurações mesmo sem assinar.';
+
+  const avisos: Record<TipoDeAvisoDoTrial, { assunto: string; corpo: string }> = {
+    boas_vindas: {
+      assunto: `Seu teste do Diária vai até ${data}`,
+      corpo: `
+        ${titulo('A recepção está aberta')}
+        ${ola}
+        ${p(`A ${pousada} já está no Diária. O teste é completo e vai até <strong>${data}</strong>. ${semCobranca}`)}
+        ${p('Três passos para ver o sistema trabalhando:')}
+        <ol style="color:#453f35;font-size:15px;line-height:1.6;margin:0 0 12px;padding-left:20px;">
+          <li>Confira os nomes e os preços dos quartos.</li>
+          <li>Lance as reservas que já existem, uma a uma ou importando a planilha.</li>
+          <li>Convide a recepção, em Configurações.</li>
+        </ol>
+        ${ctaButton(painel, 'Abrir o painel')}`,
+    },
+    faltam_3_dias: {
+      assunto: `Seu teste do Diária termina em ${data}`,
+      corpo: `
+        ${titulo(`Seu teste termina em ${data}`)}
+        ${ola}
+        ${p(`Depois dessa data, a operação da ${pousada} no Diária fica pausada até você escolher um plano.`)}
+        ${plano}
+        ${p('A cobrança é feita no dia em que você assina, mesmo que ainda reste tempo de teste.')}
+        ${ctaButton(planos, 'Ver os planos')}
+        ${pequeno(`${semCobranca} ${dados}`)}`,
+    },
+    fim: {
+      assunto: 'Seu teste do Diária terminou',
+      corpo: `
+        ${titulo('Seu teste terminou')}
+        ${ola}
+        ${p(`O período de teste da ${pousada} acabou em ${data}, e a operação está pausada. Ao assinar, tudo volta como estava.`)}
+        ${plano}
+        ${ctaButton(planos, 'Escolher um plano')}
+        ${pequeno(`${semCobranca} ${dados}`)}`,
+    },
+  };
+  const { assunto, corpo } = avisos[tipo];
+  await enfileirarEmail(para, assunto, baseTemplate(corpo, assunto), undefined, d.chave);
+}
+
 // ==========================================
 // Fila
 // ==========================================
@@ -278,10 +344,12 @@ interface JobDeEmail {
   assunto: string;
   html: string;
   link?: string;
+  /** Chave de idempotência: se a retentativa da fila repetir um envio já aceito, o Resend o descarta. */
+  chave?: string;
 }
 
-async function enfileirarEmail(para: string, assunto: string, html: string, link?: string): Promise<void> {
-  await enfileirar(FILAS.email, { para, assunto, html, link } satisfies JobDeEmail);
+async function enfileirarEmail(para: string, assunto: string, html: string, link?: string, chave?: string): Promise<void> {
+  await enfileirar(FILAS.email, { para, assunto, html, link, chave } satisfies JobDeEmail);
 }
 
 /**
@@ -305,7 +373,7 @@ export async function entregarEmail(job: JobDeEmail): Promise<void> {
     subject: job.assunto,
     html: job.html,
     ...(REPLY_TO ? { replyTo: REPLY_TO } : {}),
-  });
+  }, job.chave ? { idempotencyKey: job.chave } : undefined);
   if (error) {
     const motivo = String(error.message ?? JSON.stringify(error)).replaceAll(job.para, destino);
     throw new Error(`Resend recusou o envio para ${destino}: ${motivo}`);
