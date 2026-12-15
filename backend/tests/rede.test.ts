@@ -102,7 +102,8 @@ describe('plano Rede — cobertura de pousadas', { skip: !temBanco && 'DATABASE_
 
   it('quartos acima do limite do plano efetivo são recusados na criação', async () => {
     await usuario('dono3');
-    // Trial vale o plano Pousada: 25 quartos.
-    await assert.rejects(criar('dono3', 'Grande', 40), (e) => e instanceof LimiteDoPlano && /25 quartos/.test(e.message));
+    // O trial aceita até o teto do maior plano: 100 quartos.
+    await assert.rejects(criar('dono3', 'Enorme', 101), (e) => e instanceof LimiteDoPlano && /100 quartos/.test(e.message));
+    assert.equal((await criar('dono3', 'Grande', 40)).numQuartos, 40);
   });
 });

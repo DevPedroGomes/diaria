@@ -190,7 +190,7 @@ describe('funil pago: cadastro → trial → assinatura, com conversões', { ski
   });
 
   it('checkout devolve a URL do Stripe e guarda o contexto para a conversão', async () => {
-    const r = await dona.req('POST', '/api/billing/checkout', { plano: 'pousada', ciclo: 'mensal' }, { 'User-Agent': UA });
+    const r = await dona.req('POST', '/api/billing/checkout', { plano: 'pousada', ciclo: 'mensal', documento: '529.982.247-25' }, { 'User-Agent': UA });
     assert.equal(r.status, 200, JSON.stringify(r.json));
     assert.match(r.json.url, /^https:\/\/checkout\.stripe\.com\//);
     // O guardado é sem await: dá um instante.

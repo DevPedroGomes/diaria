@@ -29,6 +29,7 @@ export const FILAS = {
   lembretesWhatsapp: 'lembretes-whatsapp',
   whatsappEntrada: 'whatsapp-entrada',
   reconciliarStripe: 'reconciliar-stripe',
+  avisosTrial: 'avisos-trial',
 } as const;
 
 type Trabalhador = (dados: Record<string, unknown>) => Promise<unknown>;
@@ -59,6 +60,11 @@ export function registrarTrabalhador(fila: string, fn: Trabalhador): void {
 async function reconciliarStripe() {
   const { reconciliarAssinaturas } = await import('../jobs/reconciliacaoStripe.js');
   return reconciliarAssinaturas();
+}
+
+async function avisarTrials() {
+  const { avisosDoTrial } = await import('../jobs/trial.js');
+  return avisosDoTrial();
 }
 
 async function executarAgendado(nome: string, fn: () => Promise<unknown>) {
@@ -112,6 +118,7 @@ export async function iniciarFila(): Promise<void> {
       executarLocal('expirar-pre-reservas', expirarPreReservas);
       executarLocal('sincronizar-ical', sincronizarCalendarios);
       executarLocal('reconciliar-stripe', reconciliarStripe);
+      executarLocal('avisos-trial', avisarTrials);
     }, 6 * 60 * 60 * 1000);
     intervaloLocal.unref();
     return;
@@ -164,6 +171,9 @@ export async function iniciarFila(): Promise<void> {
   // Pega o que o webhook do Stripe perdeu. Fora do horário de pico, uma vez por dia.
   await boss.schedule(FILAS.reconciliarStripe, '15 5 * * *', null, { tz: TIMEZONE });
   await trabalhar(FILAS.reconciliarStripe, () => executarAgendado('reconciliar-stripe', reconciliarStripe));
+  // Teste acabando ou acabado: de hora em hora, só em horário de gente acordada.
+  await boss.schedule(FILAS.avisosTrial, '5 8-20 * * *', null, { tz: TIMEZONE });
+  await trabalhar(FILAS.avisosTrial, () => executarAgendado('avisos-trial', avisarTrials));
   await boss.schedule(FILAS.anonimizarHospedes, '45 4 * * *', null, { tz: TIMEZONE });
   await trabalhar(FILAS.anonimizarHospedes, () => executarAgendado('anonimizar-hospedes', anonimizarHospedesAntigos));
   await trabalhar(FILAS.limpeza, () => executarAgendado('limpeza', limpeza));

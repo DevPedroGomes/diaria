@@ -112,12 +112,23 @@ export interface Limites {
   maxPousadas: number;
 }
 
+/** Quartos do maior plano: acima disso não há upgrade a oferecer. */
+export const MAX_QUARTOS = Math.max(...Object.values(PLANOS).map((p) => p.maxQuartos));
+
+export function mensagemDeLimiteDeQuartos(maxQuartos: number, pedidos: number): string {
+  return maxQuartos >= MAX_QUARTOS
+    ? `O Diária atende até ${MAX_QUARTOS} quartos por pousada. Fale com o suporte para cadastrar ${pedidos}.`
+    : `Seu plano permite até ${maxQuartos} quartos. Faça upgrade para cadastrar ${pedidos}.`;
+}
+
 /**
  * Limites em vigor.
  *
- * Durante o trial vale o plano `pousada` — generoso o bastante para o dono
- * conhecer o produto de verdade, e limitado o bastante para não virar uma conta
- * gratuita permanente. `cortesia` não tem limite prático.
+ * Durante o trial vale o plano `pousada`, com o teto de quartos do maior plano:
+ * quem tem 40 quartos é o público do Rede e precisa poder testar antes de pagar.
+ * O trial é um só por pessoa e tem prazo, então não vira conta gratuita. Na hora
+ * de assinar, o checkout recusa o plano em que a pousada não cabe.
+ * `cortesia` não tem limite prático.
  */
 export function limitesVigentes(e: Pick<EstadoAssinatura, 'status' | 'plano'>): Limites {
   if (e.status === 'cortesia') {
@@ -125,7 +136,7 @@ export function limitesVigentes(e: Pick<EstadoAssinatura, 'status' | 'plano'>): 
   }
   const plano = e.plano ? PLANOS[e.plano] : PLANOS.pousada;
   return {
-    maxQuartos: plano.maxQuartos,
+    maxQuartos: e.status === 'trial' && !e.plano ? MAX_QUARTOS : plano.maxQuartos,
     maxUsuarios: plano.maxUsuarios,
     maxPousadas: plano.maxPousadas,
   };

@@ -1,12 +1,15 @@
 "use client"
 
-import { createContext, useContext } from "react"
+import { createContext, useContext, useEffect, useState } from "react"
 import { useAuth } from "../../hooks/useAuth"
 import { useAssinatura } from "../../hooks/useAssinatura"
+import { lerRecursos, type Recursos } from "../../lib/recursos"
 
 type ValorApp = {
   auth: ReturnType<typeof useAuth>
   assinatura: ReturnType<typeof useAssinatura>
+  /** null enquanto carrega. */
+  recursos: Recursos | null
 }
 
 const Contexto = createContext<ValorApp | null>(null)
@@ -19,7 +22,9 @@ const Contexto = createContext<ValorApp | null>(null)
 export function ProvedorApp({ children }: { children: React.ReactNode }) {
   const auth = useAuth()
   const assinatura = useAssinatura(auth.isAuthenticated, auth.pousada?.id)
-  return <Contexto.Provider value={{ auth, assinatura }}>{children}</Contexto.Provider>
+  const [recursos, setRecursos] = useState<Recursos | null>(null)
+  useEffect(() => { void lerRecursos().then(setRecursos) }, [])
+  return <Contexto.Provider value={{ auth, assinatura, recursos }}>{children}</Contexto.Provider>
 }
 
 export function useApp(): ValorApp {

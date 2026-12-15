@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { cn } from "../../lib/utils"
+import { somarDias } from "../../lib/datas"
 import { formatarData } from "../../lib/formatters"
 import { rotuloStatus } from "../../lib/status"
 import { rotuloCanal } from "../../lib/hospedes"
@@ -22,11 +23,6 @@ export interface ReservaDoMapa {
   adultos: number
   criancas: number
   canal: string
-}
-
-/** Data YYYY-MM-DD + n dias (aritmética em UTC, sem fuso no meio). */
-export function somarDias(data: string, n: number): string {
-  return new Date(Date.parse(`${data}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10)
 }
 
 function diasEntre(de: string, ate: string): number {

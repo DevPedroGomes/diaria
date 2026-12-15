@@ -15,6 +15,7 @@ import { useEquipe } from "../../../hooks/useEquipe"
 import { useStaffInvites } from "../../../hooks/useStaffInvites"
 import type { Message } from "../../../lib/types"
 import { MODELOS, preencher, VARIAVEIS, type Modelo } from "../../../lib/mensagens"
+import { ExportarDados } from "../../../components/conta/ExportarDados"
 import { WhatsappBusinessCard } from "../../../components/whatsapp/WhatsappBusiness"
 
 const PAPEIS: Record<string, string> = { admin: "Administração", recepcao: "Recepção", auditoria: "Auditoria" }
@@ -625,7 +626,7 @@ function SuaConta() {
 
   async function excluirPousada() {
     const confirmacao = window.prompt(
-      `Excluir "${p.nome}" apaga DEFINITIVAMENTE reservas, hóspedes, equipe e histórico. Exporte as reservas antes.\n\nDigite o nome da pousada para confirmar:`,
+      `Excluir "${p.nome}" apaga DEFINITIVAMENTE reservas, hóspedes, equipe e histórico. Baixe as planilhas antes.\n\nDigite o nome da pousada para confirmar:`,
     )
     if (!confirmacao) return
     const r = await authenticatedFetch(`${API_URL}/pousadas/${p.id}`, { method: "DELETE", body: JSON.stringify({ confirmacao }) })
@@ -676,6 +677,13 @@ export default function Configuracoes() {
         <Seguranca />
         <RetencaoDeHospedes />
       </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>Dados da pousada em planilha</CardTitle>
+          <CardDescription>Baixe em CSV quando quiser, mesmo depois do fim da assinatura.</CardDescription>
+        </CardHeader>
+        <CardContent><ExportarDados /></CardContent>
+      </Card>
       <SuaConta />
     </div>
   )

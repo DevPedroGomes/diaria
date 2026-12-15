@@ -4,7 +4,7 @@ import type { Pousada, NewPousada, User } from '../db/schema.js';
 import { hojeLocal } from '../utils/datas.js';
 import AssinaturaModel from './Assinatura.js';
 import StaffInviteModel from './StaffInvite.js';
-import { decidirNovaPousada, limitesVigentes } from '../utils/assinatura.js';
+import { decidirNovaPousada, limitesVigentes, mensagemDeLimiteDeQuartos } from '../utils/assinatura.js';
 
 /** Criação recusada pelo plano. A rota responde 402 com a mensagem. */
 export class LimiteDoPlano extends Error {
@@ -100,10 +100,7 @@ export class PousadaModel {
           efetiva ? AssinaturaModel.paraEstado(efetiva.row) : { status: 'trial', plano: null },
         );
         if ((pousadaData.numQuartos ?? 0) > limites.maxQuartos) {
-          throw new LimiteDoPlano(
-            `Seu plano permite até ${limites.maxQuartos} quartos. Faça upgrade para cadastrar ${pousadaData.numQuartos}.`,
-            'BILLING_002',
-          );
+          throw new LimiteDoPlano(mensagemDeLimiteDeQuartos(limites.maxQuartos, pousadaData.numQuartos!), 'BILLING_002');
         }
       }
 

@@ -12,6 +12,7 @@ import {
   avaliarAcesso,
   limitesVigentes,
   mensagemDeBloqueio,
+  mensagemDeLimiteDeQuartos,
   motivosParaNaoCaber,
   temAssinaturaViva,
   decidirNovaPousada,
@@ -159,10 +160,16 @@ describe('limites por plano', () => {
     }
   });
 
-  it('trial roda com os limites do plano Pousada', () => {
+  it('trial aceita os quartos do maior plano, para o público do Rede poder testar', () => {
     const l = limitesVigentes({ status: 'trial', plano: null });
-    assert.equal(l.maxQuartos, PLANOS.pousada.maxQuartos);
+    assert.equal(l.maxQuartos, PLANOS.rede.maxQuartos);
     assert.equal(l.maxUsuarios, null);
+    assert.equal(l.maxPousadas, 1, 'uma pousada só: as três do Rede continuam dependendo de assinar');
+  });
+
+  it('só sugere upgrade quando existe plano maior', () => {
+    assert.match(mensagemDeLimiteDeQuartos(PLANOS.essencial.maxQuartos, 12), /Faça upgrade/);
+    assert.doesNotMatch(mensagemDeLimiteDeQuartos(PLANOS.rede.maxQuartos, 120), /upgrade/);
   });
 
   it('cortesia não é limitada na prática', () => {

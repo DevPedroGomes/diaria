@@ -17,4 +17,4 @@ export const EMPRESA = {
 }
 
 // Ao mudar, atualize também VERSAO_POLITICA (backend/utils/politica.ts).
-export const VIGENCIA_DOCUMENTOS = "6 de novembro de 2026"
+export const VIGENCIA_DOCUMENTOS = "15 de dezembro de 2026"

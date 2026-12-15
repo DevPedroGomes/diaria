@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import AssinaturaModel from '../models/Assinatura.js';
 import StaffInviteModel from '../models/StaffInvite.js';
 import { billingHabilitado } from '../lib/stripe.js';
-import { limitesVigentes, mensagemDeBloqueio } from '../utils/assinatura.js';
+import { limitesVigentes, mensagemDeBloqueio, mensagemDeLimiteDeQuartos } from '../utils/assinatura.js';
 
 /**
  * Exige assinatura em dia para usar a operação da pousada.
@@ -69,7 +69,7 @@ export async function excedeLimiteDeQuartos(
   );
 
   if (numQuartos > limites.maxQuartos) {
-    return `Seu plano permite até ${limites.maxQuartos} quartos. Faça upgrade para cadastrar ${numQuartos}.`;
+    return mensagemDeLimiteDeQuartos(limites.maxQuartos, numQuartos);
   }
   return null;
 }

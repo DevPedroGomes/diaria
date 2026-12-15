@@ -34,7 +34,7 @@ const telefone = (c: string) => (c.startsWith("55") && c.length >= 12 ? `(${c.sl
 const ROTULO: Record<Mensagem["direcao"], string> = { entrada: "", agente: "Atendente virtual", equipe: "Equipe", sistema: "Aviso automático" }
 
 function Conversas() {
-  const { auth } = useApp()
+  const { auth, recursos } = useApp()
   const router = useRouter()
   const params = useSearchParams()
   const aberta = Number(params.get("conversa")) || null
@@ -96,6 +96,21 @@ function Conversas() {
     if (!aberta) return
     await authenticatedFetch(`${API_URL}/whatsapp/conversas/${aberta}/agente`, { method: "POST" })
     await carregarLista()
+  }
+
+  // O menu já não traz para cá; isto atende quem guardou o endereço.
+  if (recursos && !recursos.whatsapp && !conectado) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>WhatsApp</CardTitle>
+          <CardDescription>
+            A caixa de conversas ainda não está disponível. As mensagens prontas continuam no botão de WhatsApp de cada reserva.
+          </CardDescription>
+        </CardHeader>
+        <CardContent><Link href="/painel"><Button>Voltar ao painel</Button></Link></CardContent>
+      </Card>
+    )
   }
 
   if (conectado === false) {

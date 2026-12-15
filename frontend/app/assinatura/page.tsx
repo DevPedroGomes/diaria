@@ -10,7 +10,8 @@ import { cn } from "../../lib/utils"
 import { useAuth } from "../../hooks/useAuth"
 import { formatarPreco, useAssinatura } from "../../hooks/useAssinatura"
 import { formatarData } from "../../lib/formatters"
-import type { SituacaoAssinatura } from "../../lib/types"
+import type { PlanoDisponivel, SituacaoAssinatura } from "../../lib/types"
+import { ConfirmarAssinatura } from "../../components/billing/ConfirmarAssinatura"
 import { SimboloPorta } from "../../components/landing/MarcaDiaria"
 
 /**
@@ -39,6 +40,7 @@ function ConteudoAssinatura() {
 
   const voltandoDoStripe = params.get("status") === "sucesso"
   const [confirmando, setConfirmando] = useState(voltandoDoStripe)
+  const [escolhido, setEscolhido] = useState<PlanoDisponivel | null>(null)
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) router.push("/entrar?proximo=/assinatura")
@@ -113,7 +115,7 @@ function ConteudoAssinatura() {
           </div>
         )}
 
-        {a.erro && (
+        {a.erro && !escolhido && (
           <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3">
             <p className="text-sm text-destructive">{a.erro}</p>
           </div>
@@ -203,6 +205,7 @@ function ConteudoAssinatura() {
                     // para o anual do mesmo plano.
                     const atual = temAssinatura && a.situacao?.plano === p.codigo &&
                       (a.situacao?.ciclo ?? a.ciclo) === a.ciclo
+                    const naoCabe = motivoParaNaoCaber(p, a.quartos, a.usuarios)
                     return (
                       <Card key={p.codigo} className={cn(atual && "border-primary ring-1 ring-primary/20")}>
                         <CardHeader>
@@ -232,9 +235,12 @@ function ConteudoAssinatura() {
                             <Button
                               className="w-full"
                               variant={atual ? "outline" : "default"}
-                              disabled={atual || a.redirecionando || (temAssinatura && !podeTrocar)}
+                              disabled={atual || naoCabe !== null || a.redirecionando || (temAssinatura && !podeTrocar)}
                               onClick={() => {
-                                if (!podeTrocar) return a.assinar(p.codigo)
+                                if (!podeTrocar) {
+                                  a.limparErro()
+                                  return setEscolhido(p)
+                                }
                                 const ok = window.confirm(
                                   `Mudar para o plano ${p.nome} (${a.ciclo})? A diferença é calculada proporcionalmente pelo Stripe.`,
                                 )
@@ -254,6 +260,7 @@ function ConteudoAssinatura() {
                               Somente o proprietário pode contratar.
                             </p>
                           )}
+                          {naoCabe && !atual && <p className="text-center text-xs text-muted-foreground">{naoCabe}</p>}
                         </CardContent>
                       </Card>
                     )
@@ -273,8 +280,30 @@ function ConteudoAssinatura() {
           </>
         )}
       </div>
+
+      {escolhido && (
+        <ConfirmarAssinatura
+          plano={escolhido}
+          ciclo={a.ciclo}
+          situacao={a.situacao}
+          enviando={a.redirecionando}
+          erro={a.erro}
+          onConfirmar={(documento) => void a.assinar(escolhido.codigo, documento)}
+          onFechar={() => {
+            setEscolhido(null)
+            a.limparErro()
+          }}
+        />
+      )}
     </main>
   )
+}
+
+/** Por que a pousada não cabe no plano, para o botão não levar a uma recusa. */
+function motivoParaNaoCaber(p: PlanoDisponivel, quartos: number, usuarios: number): string | null {
+  if (quartos > p.maxQuartos) return `Sua pousada tem ${quartos} quartos, e este plano vai até ${p.maxQuartos}.`
+  if (p.maxUsuarios !== null && usuarios > p.maxUsuarios) return `Sua equipe tem ${usuarios} pessoas, e este plano vai até ${p.maxUsuarios}.`
+  return null
 }
 
 function CartaoSituacao({ situacao }: { situacao: SituacaoAssinatura | null }) {

@@ -44,7 +44,7 @@ export default function Privacidade() {
         <li><strong>Hóspedes</strong> (inseridos pela pousada ou enviados no pedido de reserva): nome, CPF ou outro documento, telefone, e-mail, nacionalidade, data de nascimento, datas da estadia, quarto, número de adultos e crianças, valores, situação de pagamento e observações.</li>
         <li><strong>Ficha de registro de hóspede</strong> (pré-check-in, com os campos da FNRH, quando a pousada envia o link): nome, data de nascimento, gênero, nacionalidade, tipo, número e órgão emissor do documento, e-mail, telefone, profissão, cidade, estado e país de residência, motivo da viagem, meio de transporte, procedência e próximo destino. Dos acompanhantes, inclusive crianças e adolescentes: nome, data de nascimento, documento e parentesco. Também guardamos o IP de envio e a data e a versão desta política no momento da autorização. A ficha é entregue à pousada; o Diária não a envia ao Ministério do Turismo.</li>
         <li><strong>Origem do cadastro:</strong> de onde veio quem criou a conta (parâmetros de campanha, identificadores de clique, site de origem e página de entrada).</li>
-        <li><strong>Cobrança:</strong> plano contratado e situação da assinatura. Dados de cartão são tratados diretamente pela Stripe; o Diária não os recebe nem armazena.</li>
+        <li><strong>Cobrança:</strong> plano contratado e situação da assinatura. Ao assinar, pedimos o CPF ou o CNPJ de quem contrata e, para empresa, o endereço, usados na nota fiscal. Esses dados são enviados à Stripe e ficam lá, sem cópia no banco do Diária. Dados de cartão são tratados diretamente pela Stripe; o Diária não os recebe nem armazena.</li>
         <li><strong>WhatsApp da pousada</strong> (quando ela conecta o número): número e nome de perfil de quem escreve e o texto das mensagens trocadas. O histórico da conversa fica cifrado por até 90 dias; durante o processamento, a mensagem passa por uma fila técnica interna.</li>
       </ul>
 
@@ -53,8 +53,8 @@ export default function Privacidade() {
         <li>Prestar o serviço (contas, reservas, equipe, painel), execução de contrato (art. 7º, V).</li>
         <li>Registro de hóspedes e de acompanhantes, inclusive crianças e adolescentes, em nome da pousada, para o cumprimento da obrigação legal de registro dos meios de hospedagem (art. 7º, II, e art. 14), com a autorização marcada por quem preenche a ficha.</li>
         <li>Segurança, prevenção a fraude e trilha de auditoria, legítimo interesse (art. 7º, IX) e exercício regular de direitos.</li>
-        <li>Cobrança da assinatura, execução de contrato.</li>
-        <li>E-mails de serviço (confirmação de conta, redefinição de senha, convites), execução de contrato.</li>
+        <li>Cobrança da assinatura, execução de contrato, e emissão da nota fiscal, cumprimento de obrigação legal (art. 7º, II).</li>
+        <li>E-mails de serviço (confirmação de conta, redefinição de senha, convites, avisos do período de teste), execução de contrato.</li>
         <li>Atendimento pelo WhatsApp da pousada, inclusive pelo atendente virtual (consultar vagas e preços, fazer pré-reserva, passar a conversa para a equipe), em nome da pousada, para os procedimentos preliminares do contrato de hospedagem que o hóspede pediu (art. 7º, V). O hóspede pode pedir uma pessoa a qualquer momento escrevendo “atendente”, e parar as mensagens automáticas escrevendo “parar”.</li>
         <li>Medição de audiência e anúncios, no navegador e na conversão enviada pelo servidor, somente com o seu consentimento (art. 7º, I), que pode ser retirado a qualquer momento. Páginas abertas por link com código de acesso (pré-check-in, convite, redefinição de senha, confirmação de e-mail) não carregam esses rastreadores.</li>
       </ul>
@@ -72,7 +72,7 @@ export default function Privacidade() {
       <ul>
         <li><strong>Hospedagem e banco de dados</strong>, infraestrutura em servidor contratado pelo Diária.</li>
         <li><strong>Resend</strong>, envio de e-mails do sistema (Estados Unidos).</li>
-        <li><strong>Stripe</strong>, processamento de pagamentos da assinatura (Estados Unidos).</li>
+        <li><strong>Stripe</strong>, processamento de pagamentos da assinatura e guarda do CPF ou CNPJ e do endereço para a nota fiscal (Estados Unidos).</li>
         <li><strong>Google</strong>, apenas se você escolher entrar com a conta Google.</li>
         <li><strong>Meta (WhatsApp Business)</strong>, apenas para pousadas que conectam o próprio WhatsApp: entrega das mensagens entre a pousada e o hóspede (Estados Unidos).</li>
         <li><strong>Anthropic</strong>, provedor padrão do atendente virtual, apenas quando a pousada liga o atendente: recebe o texto da conversa, o nome de perfil do WhatsApp, o que o hóspede escrever nela (como nome completo e CPF) e o resultado das consultas de vagas e reservas, para redigir a resposta (Estados Unidos). O uso desses dados pelo provedor segue os termos comerciais dele. O sistema permite trocar de provedor; se isso acontecer, esta lista será atualizada.</li>

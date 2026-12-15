@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { API_URL, authenticatedFetch } from "../lib/api"
 import { rastrear } from "../lib/medicao"
 import type { Ciclo, LimitesPlano, PlanoDisponivel, SituacaoAssinatura } from "../lib/types"
@@ -11,6 +11,7 @@ interface UseAssinaturaReturn {
   cobertaPor: { pousadaId: number; nome: string } | null
   limites: LimitesPlano | null
   usuarios: number
+  quartos: number
   billingHabilitado: boolean
   planos: PlanoDisponivel[]
   ciclo: Ciclo
@@ -19,7 +20,8 @@ interface UseAssinaturaReturn {
   erro: string | null
   setCiclo: (c: Ciclo) => void
   recarregar: () => Promise<void>
-  assinar: (plano: string) => Promise<void>
+  assinar: (plano: string, documento: string) => Promise<void>
+  limparErro: () => void
   trocarPlano: (plano: string) => Promise<void>
   abrirPortal: () => Promise<void>
   aviso: string | null
@@ -30,6 +32,7 @@ export function useAssinatura(autenticado: boolean, pousadaId?: number | null): 
   const [cobertaPor, setCobertaPor] = useState<{ pousadaId: number; nome: string } | null>(null)
   const [limites, setLimites] = useState<LimitesPlano | null>(null)
   const [usuarios, setUsuarios] = useState(0)
+  const [quartos, setQuartos] = useState(0)
   const [billingHabilitado, setBillingHabilitado] = useState(false)
   const [planos, setPlanos] = useState<PlanoDisponivel[]>([])
   const [ciclo, setCiclo] = useState<Ciclo>("mensal")
@@ -49,6 +52,7 @@ export function useAssinatura(autenticado: boolean, pousadaId?: number | null): 
         setCobertaPor(data.cobertaPor ?? null)
         setLimites(data.limites ?? null)
         setUsuarios(data.uso?.usuarios ?? 0)
+        setQuartos(data.uso?.quartos ?? 0)
         setBillingHabilitado(Boolean(data.billingHabilitado))
       }
     } catch {
@@ -85,14 +89,19 @@ export function useAssinatura(autenticado: boolean, pousadaId?: number | null): 
    * para fora leva alguns instantes, e voltar o botão ao normal antes disso
    * convida um segundo clique — e uma segunda sessão de checkout.
    */
-  const assinar = useCallback(async (plano: string) => {
-    rastrear("inicio_checkout", { plano, ciclo })
+  const checkoutRastreado = useRef<string | null>(null)
+  const assinar = useCallback(async (plano: string, documento: string) => {
+    // Um por plano: corrigir o CPF e enviar de novo não é outro início de compra.
+    if (checkoutRastreado.current !== `${plano}-${ciclo}`) {
+      checkoutRastreado.current = `${plano}-${ciclo}`
+      rastrear("inicio_checkout", { plano, ciclo })
+    }
     setErro(null)
     setRedirecionando(true)
     try {
       const r = await authenticatedFetch(`${API_URL}/billing/checkout`, {
         method: "POST",
-        body: JSON.stringify({ plano, ciclo }),
+        body: JSON.stringify({ plano, ciclo, documento }),
       })
       const data = await r.json()
       if (data.sucesso && data.url) {
@@ -152,10 +161,12 @@ export function useAssinatura(autenticado: boolean, pousadaId?: number | null): 
     }
   }, [])
 
+  const limparErro = useCallback(() => setErro(null), [])
+
   return {
-    situacao, cobertaPor, limites, usuarios, billingHabilitado, planos, ciclo,
+    situacao, cobertaPor, limites, usuarios, quartos, billingHabilitado, planos, ciclo,
     carregando, redirecionando, erro,
-    setCiclo, recarregar, assinar, trocarPlano, abrirPortal, aviso,
+    setCiclo, recarregar, assinar, limparErro, trocarPlano, abrirPortal, aviso,
   }
 }
 

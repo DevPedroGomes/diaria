@@ -157,7 +157,7 @@ describe('API — autorização e isolamento', { skip: !temBanco && 'DATABASE_UR
 
     it('/api/config diz se o login com Google está disponível (sem credencial, não)', async () => {
       const r = await new Cliente(base, '198.51.100.253').req('GET', '/api/config');
-      assert.deepEqual(r.json, { sucesso: true, google: false });
+      assert.equal(r.json.google, false);
     });
   });
 
@@ -1538,7 +1538,7 @@ describe('API — autorização e isolamento', { skip: !temBanco && 'DATABASE_UR
       it('expira as sessões abertas antes de criar outra', async () => {
         reiniciar();
         abertas = [{ id: 'cs_velha', url: 'https://checkout/velha', metadata: { chave: 'outra' } }];
-        const r = await dono.req('POST', '/api/billing/checkout', { plano: 'pousada', ciclo: 'mensal' });
+        const r = await dono.req('POST', '/api/billing/checkout', { plano: 'pousada', ciclo: 'mensal', documento: '529.982.247-25' });
         assert.equal(r.status, 200, JSON.stringify(r.json));
         assert.deepEqual(expiradas, ['cs_velha']);
         assert.equal(criadas.length, 1);
@@ -1547,8 +1547,8 @@ describe('API — autorização e isolamento', { skip: !temBanco && 'DATABASE_UR
 
       it('duplo clique reaproveita a mesma sessão em vez de expirá-la', async () => {
         reiniciar();
-        const r1 = await dono.req('POST', '/api/billing/checkout', { plano: 'pousada', ciclo: 'mensal' });
-        const r2 = await dono.req('POST', '/api/billing/checkout', { plano: 'pousada', ciclo: 'mensal' });
+        const r1 = await dono.req('POST', '/api/billing/checkout', { plano: 'pousada', ciclo: 'mensal', documento: '529.982.247-25' });
+        const r2 = await dono.req('POST', '/api/billing/checkout', { plano: 'pousada', ciclo: 'mensal', documento: '529.982.247-25' });
         assert.equal(r2.json.url, r1.json.url);
         assert.equal(criadas.length, 1);
         assert.deepEqual(expiradas, []);
@@ -1558,7 +1558,7 @@ describe('API — autorização e isolamento', { skip: !temBanco && 'DATABASE_UR
         reiniciar();
         abertas = [{ id: 'cs_velha', url: 'https://checkout/velha', metadata: {} }];
         falhaAoExpirar = true;
-        const r = await dono.req('POST', '/api/billing/checkout', { plano: 'rede', ciclo: 'mensal' });
+        const r = await dono.req('POST', '/api/billing/checkout', { plano: 'rede', ciclo: 'mensal', documento: '529.982.247-25' });
         assert.equal(r.status, 502);
         assert.equal(criadas.length, 0);
       });
@@ -1570,7 +1570,7 @@ describe('API — autorização e isolamento', { skip: !temBanco && 'DATABASE_UR
           items: { data: [{ current_period_end: 1893456000, price: { id: 'price_rm' } }] },
         }];
         abertas = [{ id: 'cs_velha', url: 'https://checkout/velha', metadata: {} }];
-        const r = await dono.req('POST', '/api/billing/checkout', { plano: 'pousada', ciclo: 'mensal' });
+        const r = await dono.req('POST', '/api/billing/checkout', { plano: 'pousada', ciclo: 'mensal', documento: '529.982.247-25' });
         assert.equal(r.status, 409);
         assert.equal(r.json.codigo, 'BILLING_JA_ASSINA');
         assert.equal(criadas.length, 0);
@@ -1580,7 +1580,7 @@ describe('API — autorização e isolamento', { skip: !temBanco && 'DATABASE_UR
     });
 
     it('só o dono abre checkout', async () => {
-      assert.equal((await recep.req('POST', '/api/billing/checkout', { plano: 'pousada', ciclo: 'mensal' })).status, 403);
+      assert.equal((await recep.req('POST', '/api/billing/checkout', { plano: 'pousada', ciclo: 'mensal', documento: '529.982.247-25' })).status, 403);
     });
   });
 });

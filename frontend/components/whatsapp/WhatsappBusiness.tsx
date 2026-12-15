@@ -152,7 +152,8 @@ export function WhatsappBusinessCard() {
     if (d.sucesso) setConta(d.conta)
   }
 
-  if (!config || !conta) return null
+  // Sem as chaves da Meta nesta instalação não há o que conectar.
+  if (!config || !conta || (!config.disponivel && !conta.conectado)) return null
 
   return (
     <Card>
@@ -172,23 +173,19 @@ export function WhatsappBusinessCard() {
         )}
 
         {!conta.conectado ? (
-          config.disponivel ? (
-            <div className="space-y-3">
-              <div className="flex flex-wrap gap-2">
-                <Button onClick={() => void conectar(true)} disabled={ocupado}>
-                  {ocupado ? "Conectando..." : "Conectar o número do app WhatsApp Business"}
-                </Button>
-                <Button variant="outline" onClick={() => void conectar(false)} disabled={ocupado}>Usar um número novo</Button>
-              </div>
-              <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
-                <li>Com o número do app, você continua usando o WhatsApp Business no celular normalmente; as conversas aparecem nos dois.</li>
-                <li>Você vai entrar com o Facebook da pousada, escolher (ou criar) o portfólio da empresa e confirmar o número por código.</li>
-                <li>Responder ao hóspede em até 24h depois da mensagem dele não tem custo; mensagens iniciadas pela pousada (lembrete) são cobradas pela Meta na sua conta.</li>
-              </ul>
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => void conectar(true)} disabled={ocupado}>
+                {ocupado ? "Conectando..." : "Conectar o número do app WhatsApp Business"}
+              </Button>
+              <Button variant="outline" onClick={() => void conectar(false)} disabled={ocupado}>Usar um número novo</Button>
             </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">A conexão com o WhatsApp oficial ainda não foi liberada nesta instalação.</p>
-          )
+            <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
+              <li>Com o número do app, você continua usando o WhatsApp Business no celular normalmente; as conversas aparecem nos dois.</li>
+              <li>Você vai entrar com o Facebook da pousada, escolher (ou criar) o portfólio da empresa e confirmar o número por código.</li>
+              <li>Responder ao hóspede em até 24h depois da mensagem dele não tem custo; mensagens iniciadas pela pousada (lembrete) são cobradas pela Meta na sua conta.</li>
+            </ul>
+          </div>
         ) : (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3">

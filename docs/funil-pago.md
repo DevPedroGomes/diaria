@@ -9,11 +9,23 @@ inteiro antes de pôr dinheiro em mídia.
 |---|---|---|---|
 | Visita do anúncio | landing `/` | primeira origem (utm_*, fbclid, referrer) no navegador | PageView (Pixel, só com consentimento) |
 | Cadastro | `/cadastro` (e-mail ou Google) | `"user".origem` com a UTM e a escolha de cookies | CompleteRegistration (`cadastro:<user id>`) |
-| Início do trial | `/onboarding`, primeira pousada | `assinaturas` com `status = 'trial'` e 14 dias | StartTrial (`trial:<pousada id>`) |
+| Início do trial | `/onboarding`, primeira pousada (até 100 quartos) | `assinaturas` com `status = 'trial'` e 14 dias; e-mail de boas-vindas | StartTrial (`trial:<pousada id>`) |
 | Fim do trial | qualquer rota da operação | 402 `BILLING_001`; a tela leva a `/assinatura` | — |
-| Checkout | `/assinatura` → Stripe Checkout | customer no Stripe; IP e user agent em `assinaturas.contexto_conversao` | InitiateCheckout (só Pixel) |
+| Checkout | `/assinatura` → confirmação (cobrança hoje, CPF ou CNPJ) → Stripe Checkout | customer no Stripe; IP e user agent em `assinaturas.contexto_conversao` | InitiateCheckout (só Pixel) |
 | Pagamento | webhook `invoice.paid`, primeira fatura | `status = 'ativa'`, receita e taxa em `financeiro_lancamentos` | Subscribe com valor (`assinatura:<sub id>`) |
 
+- **Documento para a nota.** O CPF ou CNPJ é pedido na nossa tela, porque a coleta
+  do Checkout (`tax_id_collection`) não atende o Brasil. Vai na metadata da sessão
+  e da assinatura: `produto=diaria`, `documento` (sem pontuação), `documento_tipo`
+  (`cpf` ou `cnpj`), `pousada_id`, `plano`, `ciclo`. Com CNPJ, o Checkout exige o
+  endereço e o grava em `customer.address`. Nada disso fica no nosso banco.
+- **Plano que não comporta a pousada** é recusado antes do pagamento (409
+  `BILLING_NAO_CABE`): o teste aceita até 100 quartos, o Essencial 10 e o Pousada 25.
+- **E-mails do teste** (`jobs/trial.ts`): boas-vindas, 3 dias antes e fim, cada um
+  uma vez por pessoa (tabela `trial_avisos`). A fila `avisos-trial` roda de hora em
+  hora, das 8h às 20h. Teste vencido há mais de 2 dias não é avisado.
+- **Fim da assinatura.** A operação bloqueia, e a exportação continua: reservas,
+  hóspedes e fichas em CSV (`routes/exportacao.ts`).
 - Cadastro e trial saem do Pixel e do servidor (Conversions API) com o mesmo
   `event_id`, e a Meta fica com um só. A assinatura sai só do servidor.
   Renovação e troca de plano não são enviadas.
@@ -170,7 +182,7 @@ Precisa de uma chave `sk_test_` (ou de uma área restrita) e de um Price de test
     WHERE pousada_id = (SELECT max(id) FROM pousadas);
    ```
    O painel passa a pedir assinatura.
-5. Em `/assinatura`, assinar o plano Pousada com o cartão `4242 4242 4242 4242`,
+5. Em `/assinatura`, escolher o plano Pousada, informar um CPF ou CNPJ válido e pagar com o cartão `4242 4242 4242 4242`,
    validade futura e qualquer CVC.
 6. Conferir: `stripe listen` mostra 200 em `checkout.session.completed` e
    `invoice.paid`; `/assinatura` mostra o plano ativo; a aba "Testar eventos"

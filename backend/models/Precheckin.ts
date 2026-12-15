@@ -10,6 +10,7 @@ import HospedeModel, { normalizarTelefone } from './Hospede.js';
 import { cifrarSegredo, decifrarSegredo, normalizarDocumento } from '../utils/crypto.js';
 import { sanitizarNome, sanitizarString, validarCPF, validarData, validarEmail } from '../utils/validation.js';
 import { hojeLocal } from '../utils/datas.js';
+import { mascararDocumento } from '../utils/pii.js';
 import { VERSAO_POLITICA } from '../utils/politica.js';
 
 export const MOTIVOS_VIAGEM = ['lazer', 'negocios', 'congresso', 'parentes_amigos', 'estudos', 'religiao', 'saude', 'compras', 'outro'] as const;
@@ -231,4 +232,34 @@ export async function fichaDaReserva(reservaId: number, pousadaId: number) {
   );
   if (!pc) return null;
   return { ficha: JSON.parse(decifrarSegredo(pc.dados_cifrados)) as FichaFnrh, enviadoEm: pc.enviado_em, atualizadoEm: pc.atualizado_em };
+}
+
+/**
+ * Todas as fichas da pousada para a planilha: uma linha por pessoa, titular e
+ * acompanhantes. Ficha que não decifra entra sinalizada em vez de derrubar as
+ * outras: quem está de saída precisa levar o que dá para ler.
+ */
+export async function fichasParaExportar(pousadaId: number, mascarar: boolean): Promise<Record<string, unknown>[]> {
+  const { rows } = await pool.query(
+    `SELECT r.id AS reserva, r.quarto, r.data_entrada::text AS "dataEntrada", r.data_saida::text AS "dataSaida",
+            pc.dados_cifrados, pc.atualizado_em AS "enviadoEm"
+       FROM precheckins pc JOIN reservas r ON r.id = pc.reserva_id
+      WHERE pc.pousada_id = $1 AND r.pousada_id = $1 AND r.deleted_at IS NULL
+      ORDER BY r.data_entrada, r.id`,
+    [pousadaId],
+  );
+  return rows.flatMap(({ dados_cifrados, ...estadia }) => {
+    let ficha: FichaFnrh;
+    try {
+      ficha = JSON.parse(decifrarSegredo(dados_cifrados)) as FichaFnrh;
+    } catch (err) {
+      console.error(`[Pré-check-in] ficha da reserva ${estadia.reserva} ilegível:`, err instanceof Error ? err.message : err);
+      return [{ ...estadia, pessoa: 'titular', nome: '[ficha ilegível: fale com o suporte]' }];
+    }
+    const pessoa = <T extends Titular | Acompanhante>(p: T, papel: string) => ({
+      ...estadia, ...p, pessoa: papel,
+      documento: mascarar ? mascararDocumento(p.documento, p.tipoDocumento) : p.documento,
+    });
+    return [pessoa(ficha.titular, 'titular'), ...ficha.acompanhantes.map((a) => pessoa(a, 'acompanhante'))];
+  });
 }

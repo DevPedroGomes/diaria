@@ -3,4 +3,4 @@
  * aceite do hóspede. Acompanha VIGENCIA_DOCUMENTOS (frontend/lib/empresa.ts);
  * tests/legal.test.ts falha se as duas divergirem.
  */
-export const VERSAO_POLITICA = '2026-11-06';
+export const VERSAO_POLITICA = '2026-12-15';
