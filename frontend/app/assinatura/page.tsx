@@ -40,6 +40,7 @@ function ConteudoAssinatura() {
 
   const voltandoDoStripe = params.get("status") === "sucesso"
   const [confirmando, setConfirmando] = useState(voltandoDoStripe)
+  const [demorou, setDemorou] = useState(false)
   const [escolhido, setEscolhido] = useState<PlanoDisponivel | null>(null)
 
   useEffect(() => {
@@ -50,20 +51,26 @@ function ConteudoAssinatura() {
    * O Stripe devolve o usuário na hora, mas quem grava o estado é o webhook —
    * que pode chegar um instante depois. Sem esta espera, quem acabou de pagar
    * veria "escolha um plano" e pagaria de novo.
+   *
+   * Depende de `recarregar`, que é estável, e não de `a`: o objeto é outro a
+   * cada render, o efeito recomeçava a cada consulta e a contagem nunca
+   * chegava ao fim.
    */
+  const { recarregar } = a
   useEffect(() => {
     if (!confirmando || !isAuthenticated) return
     let tentativas = 0
     const t = setInterval(async () => {
       tentativas += 1
-      await a.recarregar()
+      await recarregar()
       if (tentativas >= 8) {
-        setConfirmando(false)
         clearInterval(t)
+        setConfirmando(false)
+        setDemorou(true)
       }
     }, 1500)
     return () => clearInterval(t)
-  }, [confirmando, isAuthenticated, a])
+  }, [confirmando, isAuthenticated, recarregar])
 
   useEffect(() => {
     if (confirmando && a.situacao?.status === "ativa") {
@@ -71,6 +78,8 @@ function ConteudoAssinatura() {
       setConfirmando(false)
     }
   }, [confirmando, a.situacao?.status])
+
+  const pagamentoNaoApareceu = demorou && a.situacao?.status !== "ativa"
 
   if (authLoading || !isAuthenticated) {
     return (
@@ -104,6 +113,17 @@ function ConteudoAssinatura() {
           <div className="rounded-lg border border-primary/25 bg-accent px-4 py-3 flex items-center gap-3">
             <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
             <p className="text-sm text-accent-foreground">Confirmando seu pagamento com o Stripe...</p>
+          </div>
+        )}
+
+        {pagamentoNaoApareceu && (
+          <div role="status" className="rounded-lg border border-primary/25 bg-accent px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-accent-foreground">
+              Seu pagamento ainda não apareceu aqui. Às vezes leva alguns minutos. Não pague de novo: confira daqui a pouco.
+            </p>
+            <Button variant="outline" size="sm" onClick={() => { setDemorou(false); setConfirmando(true) }}>
+              Conferir agora
+            </Button>
           </div>
         )}
 
@@ -175,7 +195,9 @@ function ConteudoAssinatura() {
               </Card>
             )}
 
-            {a.planos.length > 0 && !a.cobertaPor && (
+            {/* Esperando o pagamento aparecer, os planos saem: com eles na tela, o
+                passo óbvio era pagar outra vez. */}
+            {a.planos.length > 0 && !a.cobertaPor && !confirmando && !pagamentoNaoApareceu && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-4 flex-wrap">
                   <h2 className="text-lg font-semibold">

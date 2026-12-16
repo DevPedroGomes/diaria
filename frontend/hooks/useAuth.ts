@@ -6,13 +6,15 @@ import {
   signInWithEmail,
   signUpWithEmail,
   signInWithGoogle,
-  handleSignOut
+  handleSignOut,
+  sendEmailVerification
 } from "../lib/auth-client";
 import type { Usuario, Pousada, UserPousada, Message } from "../lib/types";
 import { API_BASE_URL, authenticatedFetch } from "../lib/api";
 import { fixarPousadaDaAba } from "../lib/tenant";
 import { pousadaDaApi } from "../lib/adaptadores";
 import { rastrear } from "../lib/medicao";
+import { textoDoErroDeAcesso } from "../lib/erros-de-acesso";
 
 interface UseAuthReturn {
   // State
@@ -26,10 +28,13 @@ interface UseAuthReturn {
   pousadaLoading: boolean;
   message: Message | null;
   isAuthenticated: boolean;
+  /** Cadastro que ainda espera a confirmação do e-mail, nesta tela. */
+  emailAConfirmar: string | null;
 
   // Actions
   login: (email: string, password: string) => Promise<boolean>;
   signup: (name: string, email: string, password: string) => Promise<boolean>;
+  reenviarConfirmacao: () => Promise<boolean>;
   logout: () => Promise<void>;
   googleLogin: (opcoes?: Parameters<typeof signInWithGoogle>[0]) => Promise<void>;
   setMessage: (message: Message | null) => void;
@@ -49,6 +54,8 @@ export function useAuth(): UseAuthReturn {
   const [signupLoading, setSignupLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
+
+  const [emailAConfirmar, setEmailAConfirmar] = useState<string | null>(null);
 
   const clearMessage = useCallback(() => setMessage(null), []);
 
@@ -170,18 +177,20 @@ export function useAuth(): UseAuthReturn {
     setMessage(null);
 
     try {
+      setEmailAConfirmar(null);
       const result = await signInWithEmail(email, password);
 
       if (result.error) {
         // Conta ainda não confirmada: o backend já reenviou o link (sendOnSignIn).
         if (result.error.code === "EMAIL_NOT_VERIFIED" || result.error.status === 403) {
+          setEmailAConfirmar(email);
           setMessage({
             type: "error",
             text: "Confirme seu e-mail para entrar. Acabamos de enviar um novo link para " + email + ".",
           });
           return false;
         }
-        setMessage({ type: "error", text: result.error.message || "Falha ao autenticar." });
+        setMessage({ type: "error", text: textoDoErroDeAcesso(result.error, "Não foi possível entrar. Tente de novo.") });
         return false;
       }
 
@@ -189,7 +198,7 @@ export function useAuth(): UseAuthReturn {
       return true;
     } catch (error: any) {
       console.error("Erro ao fazer login", error);
-      setMessage({ type: "error", text: error.message || "Erro ao fazer login. Tente novamente." });
+      setMessage({ type: "error", text: "Não foi possível entrar. Confira sua conexão e tente de novo." });
       return false;
     } finally {
       setLoading(false);
@@ -211,7 +220,7 @@ export function useAuth(): UseAuthReturn {
       const result = await signUpWithEmail(email, password, name);
 
       if (result.error) {
-        setMessage({ type: "error", text: result.error.message || "Erro ao criar conta." });
+        setMessage({ type: "error", text: textoDoErroDeAcesso(result.error, "Não foi possível criar a conta. Tente de novo.") });
         return false;
       }
 
@@ -221,19 +230,30 @@ export function useAuth(): UseAuthReturn {
 
       // Sem sessão até confirmar o e-mail: o link leva direto ao onboarding
       // (ou ao convite) já autenticado.
+      setEmailAConfirmar(email);
       setMessage({
         type: "success",
-        text: "Conta criada! Enviamos um link de confirmação para " + email + ". Abra o e-mail para continuar.",
+        text: "Falta confirmar o e-mail. Enviamos um link para " + email + ", que vale por 24 horas. Abra o e-mail para continuar.",
       });
       return true;
     } catch (error: any) {
       console.error("Erro ao criar conta", error);
-      setMessage({ type: "error", text: error.message || "Erro ao criar conta. Tente novamente." });
+      setMessage({ type: "error", text: "Não foi possível criar a conta. Confira sua conexão e tente de novo." });
       return false;
     } finally {
       setSignupLoading(false);
     }
   }, []);
+
+  const reenviarConfirmacao = useCallback(async (): Promise<boolean> => {
+    if (!emailAConfirmar) return false;
+    try {
+      const result = await sendEmailVerification(emailAConfirmar);
+      return !result.error;
+    } catch {
+      return false;
+    }
+  }, [emailAConfirmar]);
 
   // Logout
   const logout = useCallback(async () => {
@@ -274,6 +294,8 @@ export function useAuth(): UseAuthReturn {
     pousadaLoading,
     message,
     isAuthenticated: !!session?.user,
+    emailAConfirmar,
+    reenviarConfirmacao,
     login,
     signup,
     logout,

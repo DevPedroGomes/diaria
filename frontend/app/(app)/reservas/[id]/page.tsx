@@ -51,8 +51,10 @@ export default function EditarReserva() {
     setSalvando(true)
     const resultado = await r.salvarReserva(dados, id)
     setSalvando(false)
-    auth.setMessage({ type: resultado.sucesso ? "success" : "error", text: resultado.mensagem })
-    if (resultado.sucesso) router.push("/reservas")
+    // O erro fica no formulário, ao lado do botão que a pessoa acabou de tocar.
+    if (!resultado.sucesso) return { mensagem: resultado.mensagem, campo: resultado.campo }
+    auth.setMessage({ type: "success", text: resultado.mensagem })
+    router.push("/reservas")
   }
 
   if (naoEncontrada) {

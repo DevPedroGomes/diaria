@@ -175,8 +175,9 @@ export function DashboardHeader({ user, pousada, pousadas, whatsappDisponivel, o
               <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
                 <path strokeLinecap="round" strokeLinejoin="round" d={item.icon} />
               </svg>
-              {/* Em tela menor, só o item atual mostra o nome; os outros têm title e leitor de tela. */}
-              <span className={cn(!ativo(item.href) && "sr-only min-[1400px]:not-sr-only")}>{item.label}</span>
+              {/* No celular a fila rola e todos têm nome (não há title no toque). Entre
+                  o tablet e a tela larga, só o item atual: os outros têm title. */}
+              <span className={cn(!ativo(item.href) && "md:sr-only min-[1400px]:not-sr-only")}>{item.label}</span>
             </Link>
           ))}
         </nav>

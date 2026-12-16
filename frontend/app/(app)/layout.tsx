@@ -41,7 +41,8 @@ function Moldura({ children }: { children: React.ReactNode }) {
   }, [authLoading, isAuthenticated, pousadaLoading, pousada, pathname, router])
 
   useEffect(() => {
-    if (!message) return
+    // Só o aviso de sucesso some sozinho: erro espera a pessoa ler e fechar.
+    if (message?.type !== "success") return
     const t = setTimeout(() => setMessage(null), 5000)
     return () => clearTimeout(t)
   }, [message, setMessage])
@@ -67,11 +68,19 @@ function Moldura({ children }: { children: React.ReactNode }) {
         <AvisoAssinatura situacao={assinatura.situacao} billingHabilitado={assinatura.billingHabilitado} />
 
         {message && (
-          <div className={cn(
-            "rounded-lg border px-4 py-3 text-sm",
-            message.type === "success" ? "border-success/30 bg-success/10 text-success" : "border-destructive/30 bg-destructive/10 text-destructive",
-          )}>
-            {message.text}
+          // Gruda abaixo do menu: quem tocou num botão no fim da página via a
+          // tela parada, com o aviso telas acima.
+          <div className="sticky top-28 z-30 rounded-lg bg-background md:top-20">
+            <div
+              role={message.type === "success" ? "status" : "alert"}
+              className={cn(
+                "flex items-start justify-between gap-4 rounded-lg border px-4 py-3 text-sm",
+                message.type === "success" ? "border-success/30 bg-success/10 text-success" : "border-destructive/30 bg-destructive/10 text-destructive",
+              )}
+            >
+              <span>{message.text}</span>
+              <button type="button" onClick={() => setMessage(null)} className="shrink-0 underline">Fechar</button>
+            </div>
           </div>
         )}
 

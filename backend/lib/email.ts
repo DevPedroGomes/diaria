@@ -123,16 +123,31 @@ export async function sendPasswordResetEmail(email: string, name: string, resetU
   await enfileirarEmail(email, 'Redefinir sua senha | Diária', html, resetUrl);
 }
 
-export async function sendVerificationEmail(email: string, name: string, verificationUrl: string): Promise<void> {
+export async function sendVerificationEmail(email: string, name: string, verificationUrl: string, horas: number): Promise<void> {
   const html = baseTemplate(`
     ${titulo('Confirme seu e-mail')}
     ${p(`Olá, <strong>${escapeHtml(name)}</strong>!`)}
     ${p('Falta só um passo: confirme seu e-mail para ativar a conta e configurar sua pousada.')}
     ${ctaButton(verificationUrl, 'Confirmar e-mail')}
+    ${pequeno(`Este link vale por <strong>${horas} horas</strong>. Se vencer, entre com seu e-mail e senha que enviamos outro.`)}
     ${pequeno('Se você não criou uma conta no Diária, ignore este e-mail.')}
   `, 'Confirme seu e-mail');
 
   await enfileirarEmail(email, 'Confirme seu e-mail | Diária', html, verificationUrl);
+}
+
+/** Alguém tentou se cadastrar com um e-mail que já tem conta confirmada. */
+export async function sendContaExistenteEmail(email: string, name: string, app: string): Promise<void> {
+  const html = baseTemplate(`
+    ${titulo('Você já tem uma conta')}
+    ${p(`Olá, <strong>${escapeHtml(name)}</strong>!`)}
+    ${p('Recebemos um novo cadastro com este e-mail, mas ele já tem uma conta no Diária. É só entrar com a sua senha.')}
+    ${ctaButton(`${app}/entrar`, 'Entrar')}
+    ${pequeno(`Esqueceu a senha? Crie outra em ${escapeHtml(`${app}/forgot-password`)}.`)}
+    ${pequeno('Se não foi você, ignore este e-mail: nada mudou na sua conta.')}
+  `, 'Você já tem uma conta');
+
+  await enfileirarEmail(email, 'Você já tem uma conta | Diária', html, `${app}/entrar`);
 }
 
 const ROTULOS_PAPEL: Record<string, string> = {

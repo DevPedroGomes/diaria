@@ -5,6 +5,7 @@ import Link from "next/link"
 import { useApp } from "../../../components/app/ContextoApp"
 import { StatsGrid } from "../../../components/dashboard/StatsGrid"
 import { AgendaDoDia } from "../../../components/dashboard/Agenda"
+import { PrimeirosPassos } from "../../../components/dashboard/PrimeirosPassos"
 import { Button } from "../../../components/ui/button"
 import { usePainel } from "../../../hooks/usePainel"
 import { useAtualizacaoAutomatica } from "../../../hooks/useAtualizacaoAutomatica"
@@ -50,6 +51,10 @@ export default function Painel() {
           <p className="text-sm text-destructive">{erro}</p>
           <Button variant="outline" size="sm" onClick={() => void carregar()}>Tentar novamente</Button>
         </div>
+      )}
+
+      {estatisticas?.total_reservas === 0 && !somenteLeitura && (
+        <PrimeirosPassos podeImportar={Boolean(auth.user?.is_owner) || auth.user?.role === "admin"} />
       )}
 
       <StatsGrid

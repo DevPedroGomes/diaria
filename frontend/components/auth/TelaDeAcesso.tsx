@@ -7,6 +7,7 @@ import { AuthCard } from "./AuthCard"
 import { useAuth } from "../../hooks/useAuth"
 import { API_URL } from "../../lib/api"
 import { caminhoInterno } from "../../lib/destino"
+import { textoDoRetorno } from "../../lib/erros-de-acesso"
 import { SimboloPorta } from "../landing/MarcaDiaria"
 
 /** Destino depois do login: convite pendente, a página que pediu login, ou o painel. */
@@ -17,21 +18,10 @@ function destino(params: URLSearchParams): string {
   return caminhoInterno(params.get("proximo"), window.location.origin) ?? "/painel"
 }
 
-/** Código de erro que o retorno do Google traz em ?error= (better-auth) → texto para a pessoa. */
-function erroDoGoogle(codigo: string | null): string | null {
-  if (!codigo) return null
-  if (codigo === "access_denied") return "Login com o Google cancelado."
-  if (codigo === "email_not_verified" || codigo === "email_not_found") return "O Google não confirmou o e-mail desta conta. Use outra conta ou entre com e-mail e senha."
-  if (codigo === "unable_to_link_account" || codigo === "account_already_linked_to_different_user") {
-    return "Este e-mail já tem uma conta. Entre com e-mail e senha."
-  }
-  return "Não foi possível concluir o login. Tente de novo."
-}
-
 export function TelaDeAcesso({ modo }: { modo: "entrar" | "cadastro" }) {
   const router = useRouter()
   const params = useSearchParams()
-  const { isAuthenticated, authLoading, login, signup, googleLogin, message, loading, signupLoading, googleLoading } = useAuth()
+  const { isAuthenticated, authLoading, login, signup, googleLogin, message, emailAConfirmar, reenviarConfirmacao, loading, signupLoading, googleLoading } = useAuth()
   // O botão só aparece se o servidor tem o Google configurado (antes aparecia
   // sempre e falhava no meio do caminho).
   const [googleDisponivel, setGoogleDisponivel] = useState(false)
@@ -49,7 +39,7 @@ export function TelaDeAcesso({ modo }: { modo: "entrar" | "cadastro" }) {
   limpos.delete("error")
   limpos.delete("error_description")
   const query = limpos.toString() ? `?${limpos.toString()}` : ""
-  const erroGoogle = erroDoGoogle(params.get("error"))
+  const erroGoogle = textoDoRetorno(params.get("error"))
 
   function entrarComGoogle() {
     const ir = destino(limpos)
@@ -85,6 +75,7 @@ export function TelaDeAcesso({ modo }: { modo: "entrar" | "cadastro" }) {
         loading={{ signup: signupLoading, google: googleLoading, login: loading }}
         message={message ?? (erroGoogle ? { type: "error", text: erroGoogle } : null)}
         mostrarGoogle={googleDisponivel}
+        onReenviar={emailAConfirmar ? reenviarConfirmacao : undefined}
       />
 
       <div className="mt-6 flex flex-col items-center gap-2 text-sm text-muted-foreground">

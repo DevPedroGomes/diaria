@@ -2,7 +2,7 @@ import Link from "next/link"
 import { ArrowRight } from "lucide-react"
 import { MapaOcupacao, type QuartoDoMapa } from "../mapa/MapaOcupacao"
 import { cenaDeExemplo } from "../../lib/cenaDeExemplo"
-import { DIAS_DE_TRIAL } from "../../lib/planos-publicos"
+import { DIAS_DE_TRIAL, PLANOS_PUBLICOS } from "../../lib/planos-publicos"
 
 /**
  * Abertura da página: a pergunta que a recepção ouve o dia todo, pintada numa
@@ -79,7 +79,7 @@ export function CenaDaPorta({ hoje }: { hoje: string }) {
               </div>
             </div>
             <div className="porta-texto">
-              <p>O mapa da sua pousada responde em segundos. Reservas, Pix do sinal e equipe num lugar só.</p>
+              <p>O Diária é o sistema de reservas da sua pousada: mapa de quartos, Pix do sinal e equipe num lugar só. A partir de R$ {PLANOS_PUBLICOS[0].mensal} por mês.</p>
               <div className="porta-acoes">
                 <Link href="/cadastro" className="botao botao-sobre-realce">Testar {DIAS_DE_TRIAL} dias grátis<span className="botao-seta"><ArrowRight strokeWidth={2.5} aria-hidden /></span></Link>
                 <a href="#planos" className="link-porta">Ver planos</a>

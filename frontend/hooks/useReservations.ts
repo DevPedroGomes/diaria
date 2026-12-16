@@ -48,7 +48,7 @@ interface UseReservationsReturn {
   carregarDashboard: () => Promise<void>
   exportarCsv: () => Promise<void>
   editarReserva: (id: number) => Promise<Reserva | null>
-  salvarReserva: (form: Reserva, formId: number | null) => Promise<{ sucesso: boolean; mensagem: string }>
+  salvarReserva: (form: Reserva, formId: number | null) => Promise<{ sucesso: boolean; mensagem: string; campo?: string }>
   excluirReserva: (id: number) => Promise<boolean>
   carregarAuditoria: (reservaId: number) => Promise<void>
   setPage: (page: number) => void
@@ -222,8 +222,9 @@ export function useReservations(isAuthenticated: boolean = false, pousadaId?: nu
   const salvarReserva = useCallback(async (
     form: Reserva,
     formId: number | null
-  ): Promise<{ sucesso: boolean; mensagem: string }> => {
+  ): Promise<{ sucesso: boolean; mensagem: string; campo?: string }> => {
     if (!isAuthenticated) return { sucesso: false, mensagem: "Não autenticado" }
+    let campo: string | undefined
 
     const erros: string[] = []
     const tipo = form.tipo_documento ?? "cpf"
@@ -239,7 +240,8 @@ export function useReservations(isAuthenticated: boolean = false, pousadaId?: nu
     }
     // Reserva pode nascer só com o WhatsApp; o documento é exigido no check-in.
     if (!form.hospede_id && !documento && !telefone) {
-      erros.push("Informe o documento ou o WhatsApp do hóspede.")
+      erros.push("Informe o WhatsApp ou o documento do hóspede.")
+      campo = "telefone"
     }
 
     if (!form.data_entrada || !form.data_saida) {
@@ -262,7 +264,7 @@ export function useReservations(isAuthenticated: boolean = false, pousadaId?: nu
     }
 
     if (erros.length > 0) {
-      return { sucesso: false, mensagem: erros.join(" ") }
+      return { sucesso: false, mensagem: erros.join(" "), campo }
     }
 
     const payload: Record<string, unknown> = {
@@ -303,7 +305,7 @@ export function useReservations(isAuthenticated: boolean = false, pousadaId?: nu
         }
       } else {
         const detalhesConflito = data.conflitos?.length
-          ? ` Conflitos: ${data.conflitos
+          ? `. Já há reserva: ${data.conflitos
               .map(reservaDaApi)
               .map((c: Reserva) =>
                 `Quarto ${c.quarto} entre ${formatarData(c.data_entrada)} e ${formatarData(c.data_saida)}`
