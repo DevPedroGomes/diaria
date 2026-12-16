@@ -45,7 +45,11 @@ export default function OnboardingPage() {
   const [criandoOutra, setCriandoOutra] = useState(false);
 
   useEffect(() => {
-    if (!isPending && !session?.user) router.push('/entrar?proximo=/onboarding');
+    if (!isPending && !session?.user) {
+      // Link de confirmação vencido volta para cá com ?error=: a tela de login explica.
+      const erro = new URLSearchParams(window.location.search).get('error');
+      router.push(`/entrar?proximo=/onboarding${erro ? `&error=${encodeURIComponent(erro)}` : ''}`);
+    }
   }, [session, isPending, router]);
 
   useEffect(() => {

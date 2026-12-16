@@ -97,6 +97,51 @@ describe('auth — esqueci a senha, limites e origem', { skip: !temBanco && 'DAT
     await descartar?.();
   });
 
+  describe('confirmação do e-mail', () => {
+    /** Cadastra e devolve o que a fila de e-mail escreveu no log. */
+    async function cadastrar(email: string) {
+      const logs = mock.method(console, 'log', () => {});
+      const r = await new Navegador(base, proximoIp()).req('POST', '/api/auth/sign-up/email', {
+        email, password: SENHA, name: 'Dona Teste', callbackURL: `${ORIGEM}/onboarding`,
+      });
+      // O e-mail do recadastro sai depois da resposta.
+      await new Promise((ok) => setTimeout(ok, 300));
+      const linhas = logs.mock.calls.map((c) => String(c.arguments[0]));
+      logs.mock.restore();
+      assert.equal(r.status, 200, JSON.stringify(r.json));
+      return linhas;
+    }
+    const linkDe = (linhas: string[]) => linhas.find((l) => l.includes('[Email] link:'))?.split('link: ')[1];
+
+    it('o link vale 24 horas', async () => {
+      const link = new URL(linkDe(await cadastrar('prazo@teste.com'))!);
+      const dados = JSON.parse(Buffer.from(link.searchParams.get('token')!.split('.')[1], 'base64url').toString());
+      assert.equal(dados.exp - dados.iat, 24 * 60 * 60);
+    });
+
+    it('recadastro sem ter confirmado manda outro link de confirmação', async () => {
+      await cadastrar('denovo@teste.com');
+      const link = linkDe(await cadastrar('denovo@teste.com'));
+      assert.ok(link, 'a tela diz que enviamos um link, e ele tem de sair');
+      assert.match(new URL(link!).pathname, /verify-email$/);
+      const abriu = await new Navegador(base, proximoIp()).req('GET', new URL(link!).pathname + new URL(link!).search);
+      assert.equal(abriu.headers.get('location'), `${ORIGEM}/onboarding`);
+    });
+
+    it('recadastro de conta confirmada avisa que ela já existe, sem link de confirmação', async () => {
+      await contaConfirmada('jaexiste@teste.com');
+      const linhas = await cadastrar('jaexiste@teste.com');
+      assert.ok(linhas.some((l) => l.includes('Você já tem uma conta')), linhas.join('\n'));
+      assert.equal(linkDe(linhas), `${ORIGEM}/entrar`);
+    });
+
+    it('link que não vale volta para o app com o motivo', async () => {
+      const r = await new Navegador(base, proximoIp()).req('GET',
+        `/api/auth/verify-email?token=torto&callbackURL=${encodeURIComponent(`${ORIGEM}/onboarding`)}`);
+      assert.equal(r.headers.get('location'), `${ORIGEM}/onboarding?error=INVALID_TOKEN`);
+    });
+  });
+
   describe('esqueci a senha', () => {
     it('o caminho antigo não existe nesta versão do better-auth', async () => {
       const r = await new Navegador(base, proximoIp()).req('POST', '/api/auth/forget-password', { email: 'x@teste.com', redirectTo: `${ORIGEM}/reset-password` });

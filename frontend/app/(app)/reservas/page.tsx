@@ -42,7 +42,7 @@ export default function ListaDeReservas() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
         <h1 className="text-2xl font-semibold tracking-tight">Reservas</h1>
         <div className="flex gap-2">
           {(auth.user?.is_owner || auth.user?.role === "admin") && (

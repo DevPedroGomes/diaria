@@ -12,6 +12,8 @@ interface Props {
   form: Reserva
   onChange: (mudanca: Partial<Reserva>) => void
   isEditing: boolean
+  /** Tentaram salvar sem WhatsApp e sem documento. */
+  semContato?: boolean
 }
 
 /**
@@ -20,7 +22,8 @@ interface Props {
  * outro. Documento é opcional aqui — reserva fechada pelo WhatsApp nasce só
  * com o telefone — e passa a ser exigido no check-in.
  */
-export function SecaoHospede({ form, onChange, isEditing }: Props) {
+export function SecaoHospede({ form, onChange, isEditing, semContato = false }: Props) {
+  const faltaContato = semContato && !form.hospede_id && !form.telefone && !form.documento
   const [sugestoes, setSugestoes] = useState<Hospede[]>([])
   const [aberto, setAberto] = useState(false)
   // Documento do cadastro escolhido (mascarado na busca): não volta para o campo.
@@ -112,7 +115,7 @@ export function SecaoHospede({ form, onChange, isEditing }: Props) {
         </div>
         <div className="space-y-2">
           <Label htmlFor="telefone" className="text-xs">
-            WhatsApp {whatsapp && <a href={whatsapp} target="_blank" rel="noreferrer" className="ml-1 text-success underline">abrir conversa</a>}
+            WhatsApp {!form.hospede_id && !form.documento && "*"} {whatsapp && <a href={whatsapp} target="_blank" rel="noreferrer" className="ml-1 text-success underline">abrir conversa</a>}
           </Label>
           <Input
             id="telefone"
@@ -121,7 +124,14 @@ export function SecaoHospede({ form, onChange, isEditing }: Props) {
             value={form.telefone ?? ""}
             onChange={(e) => onChange({ telefone: e.target.value.replace(/[^\d+()\s-]/g, "").slice(0, 20) })}
             placeholder="(48) 99999-0000 ou +54 9 11 5555-0000"
+            aria-invalid={faltaContato || undefined}
+            aria-describedby="telefone-ajuda"
           />
+          {!form.hospede_id && (
+            <p id="telefone-ajuda" className={faltaContato ? "text-xs font-medium text-destructive" : "text-xs text-muted-foreground"}>
+              {faltaContato ? "Informe o WhatsApp, ou o documento logo abaixo." : "Sem WhatsApp? Preencha o documento."}
+            </p>
+          )}
         </div>
       </div>
 
@@ -151,7 +161,7 @@ export function SecaoHospede({ form, onChange, isEditing }: Props) {
           <p className="text-xs text-muted-foreground">
             {documentoCadastrado && !form.documento
               ? "Já está no cadastro, preencha só para corrigir."
-              : "Pode ficar para depois; é exigido no check-in."}
+              : "Com o WhatsApp preenchido, pode ficar para depois: é exigido no check-in."}
           </p>
         </div>
         <div className="space-y-2">

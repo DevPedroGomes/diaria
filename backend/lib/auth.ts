@@ -3,7 +3,7 @@ import { getOAuthState } from 'better-auth/api';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { db } from '../db/index.js';
 import * as schema from '../db/schema.js';
-import { sendPasswordResetEmail, sendVerificationEmail as sendVerifEmail } from './email.js';
+import { sendContaExistenteEmail, sendPasswordResetEmail, sendVerificationEmail as sendVerifEmail } from './email.js';
 import { origensPermitidas, urlDoApp } from '../utils/origens.js';
 import { sanearOrigem } from '../utils/origem.js';
 import { contextoDosCabecalhos, registrarCadastro } from './conversoes.js';
@@ -20,6 +20,8 @@ export const googleConfigurado = Boolean(process.env.GOOGLE_CLIENT_ID && process
 
 // Base URL for Better Auth
 const baseURL = process.env.BETTER_AUTH_URL || 'http://localhost:4000';
+
+const HORAS_PARA_CONFIRMAR = 24;
 
 export const auth = betterAuth({
   // Secret key for signing tokens
@@ -54,6 +56,18 @@ export const auth = betterAuth({
     // Quem redefine a senha pode estar justamente expulsando um invasor: toda
     // sessão aberta da conta cai junto.
     revokeSessionsOnPasswordReset: true,
+    // Cadastro com um e-mail que já tem conta: a tela responde igual ao cadastro
+    // novo (não revela que a conta existe), e quem decide o que chega é o
+    // e-mail. Antes não saía nenhum, e a tela dizia "enviamos um link".
+    onExistingUserSignUp: async ({ user }) => {
+      if (user.emailVerified) {
+        await sendContaExistenteEmail(user.email, user.name, urlDoApp());
+        return;
+      }
+      await auth.api.sendVerificationEmail({
+        body: { email: user.email, callbackURL: `${urlDoApp()}/onboarding` },
+      });
+    },
     sendResetPassword: async ({ user, url }) => {
       await sendPasswordResetEmail(user.email, user.name, url);
     },
@@ -61,13 +75,16 @@ export const auth = betterAuth({
 
   // Email verification
   emailVerification: {
+    // O padrão é 1 hora: quem se cadastrava à noite e abria o e-mail de manhã
+    // já encontrava o link vencido. O prazo vai escrito no e-mail.
+    expiresIn: HORAS_PARA_CONFIRMAR * 60 * 60,
     sendOnSignUp: true,
     // Quem tenta entrar sem ter confirmado recebe um link novo na hora, em vez
     // de ficar preso numa mensagem de erro.
     sendOnSignIn: true,
     autoSignInAfterVerification: true,
     sendVerificationEmail: async ({ user, url }) => {
-      await sendVerifEmail(user.email, user.name, url);
+      await sendVerifEmail(user.email, user.name, url, HORAS_PARA_CONFIRMAR);
     },
   },
 

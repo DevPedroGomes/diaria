@@ -14,6 +14,21 @@ const ler = (caminho: string) => readFileSync(new URL(caminho, FRONTEND), 'utf8'
 const importar = (caminho: string) => import(new URL(caminho, FRONTEND).href);
 
 describe('landing', () => {
+  it('a abertura diz o que é, para quem e o preço', () => {
+    const cena = ler('components/landing/CenaDaPorta.tsx');
+    assert.match(cena, /sistema de reservas da sua pousada/);
+    assert.match(cena, /A partir de R\$ \{PLANOS_PUBLICOS\[0\]\.mensal\}/);
+  });
+
+  it('erro de acesso sai em português, e o vencido diz o que fazer', async () => {
+    const { textoDoErroDeAcesso, textoDoRetorno } = await importar('lib/erros-de-acesso.ts');
+    assert.equal(textoDoErroDeAcesso({ code: 'INVALID_EMAIL_OR_PASSWORD', status: 401 }, 'x'), 'E-mail ou senha incorretos.');
+    assert.equal(textoDoErroDeAcesso({ code: 'DESCONHECIDO' }, 'padrão'), 'padrão');
+    assert.match(textoDoErroDeAcesso({ status: 429 }, 'x'), /Espere um pouco/);
+    assert.match(textoDoRetorno('TOKEN_EXPIRED'), /venceu/);
+    assert.equal(textoDoRetorno(null), null);
+  });
+
   it('o mapa de exemplo anda com o dia, inclusive na virada do ano', async () => {
     const { cenaDeExemplo } = await importar('lib/cenaDeExemplo.ts');
     for (const [hoje, inicio] of [['2026-12-16', '2026-12-14'], ['2027-01-01', '2026-12-30'], ['2028-03-01', '2028-02-28']]) {

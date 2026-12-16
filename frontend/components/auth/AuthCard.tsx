@@ -21,6 +21,8 @@ interface AuthCardProps {
   message: { type: "success" | "error"; text: string } | null
   /** Esconde o botão do Google quando o login social não está configurado. */
   mostrarGoogle?: boolean
+  /** Só quando há um cadastro esperando a confirmação do e-mail. */
+  onReenviar?: () => Promise<boolean>
 }
 
 export function AuthCard({
@@ -32,6 +34,7 @@ export function AuthCard({
   loading,
   message,
   mostrarGoogle = true,
+  onReenviar,
 }: AuthCardProps) {
   const [loginEmail, setLoginEmail] = useState("")
   const [loginPassword, setLoginPassword] = useState("")
@@ -65,6 +68,7 @@ export function AuthCard({
       <CardContent className="space-y-4">
         {message && (
           <div
+            role={message.type === "error" ? "alert" : "status"}
             className={`p-3 rounded-lg text-sm font-medium ${
               message.type === "error"
                 ? "bg-destructive/10 text-destructive border border-destructive/20"
@@ -74,6 +78,7 @@ export function AuthCard({
             {message.text}
           </div>
         )}
+        {onReenviar && <ReenviarConfirmacao onReenviar={onReenviar} />}
 
         {mostrarGoogle && (
           <>
@@ -215,5 +220,34 @@ export function AuthCard({
         </div>
       </CardContent>
     </Card>
+  )
+}
+
+/** O link de confirmação não chegou: manda outro. Depois de um envio o botão
+ * descansa meio minuto, para não gastar o limite com cliques seguidos. */
+function ReenviarConfirmacao({ onReenviar }: { onReenviar: () => Promise<boolean> }) {
+  const [estado, setEstado] = useState<"pronto" | "enviando" | "enviado" | "falhou">("pronto")
+
+  async function reenviar() {
+    setEstado("enviando")
+    const enviou = await onReenviar()
+    setEstado(enviou ? "enviado" : "falhou")
+    if (enviou) setTimeout(() => setEstado("pronto"), 30_000)
+  }
+
+  return (
+    <div className="text-sm text-muted-foreground" aria-live="polite">
+      {estado === "enviado" ? (
+        <p>Enviamos outro link. Veja também a caixa de spam.</p>
+      ) : (
+        <p>
+          Não chegou? Veja a caixa de spam ou{" "}
+          <button type="button" onClick={reenviar} disabled={estado === "enviando"} className="underline hover:text-foreground disabled:opacity-60">
+            {estado === "enviando" ? "enviando..." : "envie outro link"}
+          </button>.
+          {estado === "falhou" && " Não conseguimos enviar agora. Tente de novo mais tarde."}
+        </p>
+      )}
+    </div>
   )
 }

@@ -6,6 +6,7 @@ import { agendaDaApi } from "../lib/adaptadores"
 import type { Agenda } from "../lib/types"
 
 export interface EstatisticasPainel {
+  total_reservas: number
   quartos_ocupados: number
   quartos_disponiveis: number
   taxa_ocupacao: number

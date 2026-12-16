@@ -1,7 +1,7 @@
 "use client"
 
 import type React from "react"
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { Button } from "../ui/button"
 import { Badge } from "../ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card"
@@ -30,7 +30,8 @@ interface ReservationFormProps {
   /** Quartos ativos da pousada (cadastro). A reserva em edição pode estar num quarto hoje inativo. */
   quartos: Quarto[]
   auditLogs: Auditoria[]
-  onSubmit: (data: Reserva) => Promise<void>
+  /** Devolve o erro a mostrar, ou nada quando salvou. */
+  onSubmit: (data: Reserva) => Promise<{ mensagem: string; campo?: string } | void>
   onCancel: () => void
   loading?: boolean
   /** Com pagamentos lançados, "pago" é calculado pela conta (a caixinha some). */
@@ -74,6 +75,7 @@ export function ReservationForm({
   acoes,
 }: ReservationFormProps) {
   const [form, setForm] = useState<Reserva>(emptyForm)
+  const [erro, setErro] = useState<{ mensagem: string; campo?: string } | null>(null)
 
   // Reserva nova começa no primeiro quarto ativo (o quarto 1 pode não existir).
   useEffect(() => {
@@ -98,6 +100,14 @@ export function ReservationForm({
       setForm(emptyForm)
     }
   }, [initialData])
+
+  // O erro tem de estar à vista: no campo que falta, ou na frase acima do botão.
+  const fraseDoErro = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (!erro) return
+    if (erro.campo) document.getElementById(erro.campo)?.focus()
+    else fraseDoErro.current?.scrollIntoView({ block: "center" })
+  }, [erro])
 
   const handleChange = (field: keyof Reserva) => (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
@@ -134,7 +144,10 @@ export function ReservationForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    await onSubmit(form)
+    setErro(null)
+    const falha = await onSubmit(form)
+    if (!falha) return
+    setErro(falha)
   }
 
   return (
@@ -161,6 +174,7 @@ export function ReservationForm({
             <SecaoHospede
               form={form}
               isEditing={isEditing}
+              semContato={erro?.campo === "telefone"}
               onChange={(mudanca) => setForm((prev) => ({ ...prev, ...mudanca }))}
             />
 
@@ -352,7 +366,7 @@ export function ReservationForm({
 
             <div className="space-y-2">
               <Label htmlFor="observacoes" className="text-xs">
-                Observacoes
+                Observações
               </Label>
               <Textarea
                 id="observacoes"
@@ -362,6 +376,12 @@ export function ReservationForm({
                 className=""
               />
             </div>
+
+            {erro && (
+              <p ref={fraseDoErro} role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                {erro.mensagem}
+              </p>
+            )}
 
             <div className="flex gap-3 pt-4">
               <Button

@@ -135,7 +135,7 @@ export async function changePassword(currentPassword: string, newPassword: strin
 export async function sendEmailVerification(email: string) {
   return authClient.sendVerificationEmail({
     email,
-    callbackURL: `${APP_URL}/verify-email`,
+    callbackURL: urlDepoisDaConfirmacao(),
   });
 }
 
