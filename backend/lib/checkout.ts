@@ -53,6 +53,33 @@ export interface PedidoDeCheckout {
   plano: CodigoPlano;
   ciclo: Ciclo;
   documento: DocumentoFiscal;
+  /** Compras anteriores que não foram pagas: encerradas antes de abrir outra. */
+  naoPagas?: string[];
+}
+
+/**
+ * O pagamento desta compra está sendo confirmado agora? Encerrá-la neste momento
+ * deixaria a pessoa cobrada e sem assinatura, ou pagando duas.
+ */
+export async function pagamentoEmConfirmacao(sub: Stripe.Subscription): Promise<boolean> {
+  const fatura = typeof sub.latest_invoice === 'string' ? sub.latest_invoice : sub.latest_invoice?.id;
+  if (!fatura) return false;
+  const pagamentos = await stripe().invoicePayments.list({ invoice: fatura, limit: 10, expand: ['data.payment.payment_intent'] });
+  return pagamentos.data.some((p) => {
+    const intent = p.payment?.payment_intent;
+    return p.status === 'paid' || (typeof intent === 'object' && intent !== null && ['processing', 'succeeded'].includes(intent.status));
+  });
+}
+
+/** Encerra a compra não paga, para o cartão recusado ontem não virar a segunda assinatura amanhã. */
+async function encerrarCompraNaoPaga(id: string): Promise<void> {
+  try {
+    await stripe().subscriptions.cancel(id);
+  } catch (err) {
+    // Expirar a sessão de pagamento pode já ter encerrado a assinatura dela.
+    const atual = await stripe().subscriptions.retrieve(id);
+    if (atual.status !== 'canceled' && atual.status !== 'incomplete_expired') throw err;
+  }
 }
 
 /** URL de pagamento. Devolve a sessão já aberta quando é o mesmo pedido. */
@@ -75,6 +102,7 @@ export async function abrirCheckout(p: PedidoDeCheckout): Promise<string | null>
   for (const aberta of abertas.data) {
     await stripe().checkout.sessions.expire(aberta.id);
   }
+  for (const id of p.naoPagas ?? []) await encerrarCompraNaoPaga(id);
 
   // O documento vai na metadata, no mesmo lugar e nome dos outros produtos da
   // conta: a coleta do próprio Checkout (`tax_id_collection`) não atende o Brasil.

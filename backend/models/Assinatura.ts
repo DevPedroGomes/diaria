@@ -313,6 +313,18 @@ export class AssinaturaModel {
     return (r.rowCount ?? 0) > 0;
   }
 
+  /**
+   * Guarda (ou esquece, com null) a compra ainda não paga de quem está em teste. Só
+   * o id: status, prazo do teste e plano ficam como estão. É por ele que a
+   * reconciliação acha a compra que foi paga e teve o webhook perdido.
+   */
+  static async anotarCompraNaoPaga(stripeCustomerId: string, stripeSubscriptionId: string | null, executor: Executor = db) {
+    await executor
+      .update(assinaturas)
+      .set({ stripeSubscriptionId, updatedAt: new Date() })
+      .where(eq(assinaturas.stripeCustomerId, stripeCustomerId));
+  }
+
   /** Abre, encerra ou marca como perdida a contestação de pagamento do customer. */
   static async definirDisputa(stripeCustomerId: string, disputaStatus: 'aberta' | 'perdida' | null, executor: Executor = db) {
     await executor

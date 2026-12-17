@@ -177,6 +177,33 @@ const leituraReal: LeituraStripe = {
  */
 type Efeito = (tx: Executor, fatos: Fato[]) => Promise<void>;
 
+type LinhaDeAssinatura = NonNullable<Awaited<ReturnType<typeof AssinaturaModel.travarPorCustomer>>>;
+
+/**
+ * O Price é o que está sendo cobrado. O metadata só é escrito pelo nosso checkout,
+ * então fica velho quando o dono troca de plano no Portal do Stripe. Ele e o valor
+ * já gravado só valem para um Price fora da configuração.
+ */
+function planoContratado(sub: Stripe.Subscription, local: LinhaDeAssinatura): { plano: CodigoPlano | null; ciclo: Ciclo | null } {
+  const meta = sub.metadata ?? {};
+  const derivado = pelaPrice(sub.items?.data?.[0]?.price?.id);
+  return {
+    plano: derivado.plano
+      ?? ((CODIGOS_PLANO as readonly string[]).includes(meta.plano) ? (meta.plano as CodigoPlano) : null)
+      ?? (local.plano as CodigoPlano | null),
+    ciclo: derivado.ciclo
+      ?? (meta.ciclo === 'mensal' || meta.ciclo === 'anual' ? meta.ciclo : null)
+      ?? (local.ciclo as Ciclo | null),
+  };
+}
+
+/**
+ * Compra que ainda não foi paga, ou que acabou sem nunca ter sido. Para quem está em
+ * teste ela não muda nada: nem tira os dias que restam, nem dá a tolerância de
+ * inadimplente a um teste vencido.
+ */
+const STATUS_SEM_PAGAMENTO: readonly Stripe.Subscription.Status[] = ['incomplete', 'incomplete_expired', 'canceled'];
+
 /**
  * Aplica o estado atual de uma assinatura do Stripe à linha local.
  *
@@ -185,9 +212,10 @@ type Efeito = (tx: Executor, fatos: Fato[]) => Promise<void>;
  * Sem isso, o cancelamento (ou a expiração de um checkout abandonado) de uma
  * segunda assinatura derrubava o acesso de quem continua pagando a primeira.
  *
- * Devolve o antes e o depois, ou null quando nada foi aplicado.
+ * `faturaPaga` diz que o evento é o próprio pagamento, cuja receita só é lançada
+ * depois daqui. Devolve o antes e o depois, ou null quando nada foi aplicado.
  */
-async function aplicarAssinatura(sub: Stripe.Subscription, tx: Executor): Promise<MudancaDeAssinatura | null> {
+async function aplicarAssinatura(sub: Stripe.Subscription, tx: Executor, faturaPaga = false): Promise<MudancaDeAssinatura | null> {
   const customerId = idDe(sub.customer as string | { id: string });
   if (!customerId) {
     console.error('[Stripe] assinatura sem customer:', sub.id);
@@ -202,6 +230,16 @@ async function aplicarAssinatura(sub: Stripe.Subscription, tx: Executor): Promis
     return null;
   }
 
+  // Lido antes de aplicar: a receita desta própria fatura entra depois.
+  const jaPagou = await FinanceiroModel.temReceitaDeAssinatura(local.pousadaId, tx);
+  if (local.status === 'trial' && !jaPagou && !faturaPaga && STATUS_SEM_PAGAMENTO.includes(sub.status)) {
+    const emAberto = sub.status === 'incomplete';
+    if (emAberto || local.stripeSubscriptionId === sub.id) {
+      await AssinaturaModel.anotarCompraNaoPaga(customerId, emAberto ? sub.id : null, tx);
+    }
+    return null;
+  }
+
   const status = traduzirStatus(sub.status);
   if (local.stripeSubscriptionId && local.stripeSubscriptionId !== sub.id && status !== 'ativa') {
     console.warn(
@@ -210,30 +248,15 @@ async function aplicarAssinatura(sub: Stripe.Subscription, tx: Executor): Promis
     return null;
   }
 
-  // O Price é o que está sendo cobrado. O metadata só é escrito pelo nosso
-  // checkout, então fica velho quando o dono troca de plano no Portal do Stripe.
-  // Ele e o valor já gravado só valem para um Price fora da configuração.
-  const meta = sub.metadata ?? {};
-  const derivado = pelaPrice(sub.items?.data?.[0]?.price?.id);
-  const plano = derivado.plano
-    ?? ((CODIGOS_PLANO as readonly string[]).includes(meta.plano) ? (meta.plano as CodigoPlano) : null)
-    ?? (local.plano as CodigoPlano | null);
-  const ciclo = derivado.ciclo
-    ?? (meta.ciclo === 'mensal' || meta.ciclo === 'anual' ? meta.ciclo : null)
-    ?? (local.ciclo as Ciclo | null);
-
   const depois = {
     stripeSubscriptionId: sub.id,
     status,
-    plano,
-    ciclo,
+    ...planoContratado(sub, local),
     periodoTerminaEm: fimDoPeriodo(sub),
     // O Portal do cliente agenda por `cancel_at` nas assinaturas de cobrança
     // flexível (o padrão das versões atuais da API) e deixa o outro campo falso.
     cancelaNoFim: Boolean(sub.cancel_at_period_end || sub.cancel_at),
   };
-  // Lido antes de aplicar: a receita desta própria fatura entra depois.
-  const jaPagou = await FinanceiroModel.temReceitaDeAssinatura(local.pousadaId, tx);
   await AssinaturaModel.aplicarDoStripe({ stripeCustomerId: customerId, ...depois }, tx);
   return {
     pousadaId: local.pousadaId,
@@ -251,10 +274,17 @@ async function aplicarAssinatura(sub: Stripe.Subscription, tx: Executor): Promis
   };
 }
 
+interface CobrancaDoEvento {
+  valor: number | null | undefined;
+  moeda: string | null | undefined;
+  /** O evento é o pagamento desta cobrança. */
+  paga?: boolean;
+}
+
 /** Aplica a assinatura e anota o que a mudança significa para o dono. */
-function efeitoDaAssinatura(sub: Stripe.Subscription, cobranca?: { valor: number | null | undefined; moeda: string | null | undefined }): Efeito {
+function efeitoDaAssinatura(sub: Stripe.Subscription, cobranca?: CobrancaDoEvento): Efeito {
   return async (tx, fatos) => {
-    const mudanca = await aplicarAssinatura(sub, tx);
+    const mudanca = await aplicarAssinatura(sub, tx, cobranca?.paga);
     const preco = sub.items?.data?.[0]?.price;
     if (mudanca) fatos.push(...fatosDaMudanca(mudanca, cobranca?.valor ?? preco?.unit_amount, cobranca?.moeda ?? preco?.currency));
   };
@@ -480,7 +510,9 @@ async function prepararEfeitos(evento: Stripe.Event, leitura: LeituraStripe): Pr
       if (subId) {
         const sub = await leitura.assinatura(subId);
         const recusada = evento.type === 'invoice.payment_failed';
-        efeitos.push(efeitoDaAssinatura(sub, { valor: recusada ? fatura.amount_due : fatura.amount_paid, moeda: fatura.currency }));
+        efeitos.push(efeitoDaAssinatura(sub, recusada
+          ? { valor: fatura.amount_due, moeda: fatura.currency }
+          : { valor: fatura.amount_paid, moeda: fatura.currency, paga: (fatura.amount_paid ?? 0) > 0 }));
         if (recusada) efeitos.push(compraRecusada(fatura, sub));
       }
       if (evento.type === 'invoice.paid' && (fatura.amount_paid ?? 0) > 0) {
