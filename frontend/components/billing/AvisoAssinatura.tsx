@@ -1,9 +1,11 @@
 "use client"
 
+import type { ReactNode } from "react"
 import Link from "next/link"
 import { Button } from "../ui/button"
 import { cn } from "../../lib/utils"
 import type { SituacaoAssinatura } from "../../lib/types"
+import { LinkDoSuporte } from "./LinkDoSuporte"
 
 interface Props {
   situacao: SituacaoAssinatura | null
@@ -64,18 +66,18 @@ export function AvisoAssinatura({ situacao, billingHabilitado }: Props) {
   )
 }
 
-function textoBloqueado(s: SituacaoAssinatura): string {
+function textoBloqueado(s: SituacaoAssinatura): ReactNode {
   switch (s.motivo) {
     case "trial_expirado":
       return "Seu período de teste terminou. Escolha um plano para voltar a lançar reservas."
     case "tolerancia_esgotada":
       return "Não conseguimos confirmar o pagamento da sua assinatura. Atualize a forma de pagamento para reativar o acesso."
     case "suspensa":
-      return "Sua assinatura está suspensa. Entre em contato com o suporte."
+      return <>Sua assinatura está suspensa. <LinkDoSuporte>Entre em contato com o suporte</LinkDoSuporte>.</>
     case "cancelada":
       return "Sua assinatura foi cancelada. Escolha um plano para voltar a usar."
     case "disputa":
-      return "Há uma contestação de pagamento nesta assinatura. Fale com o suporte para regularizar o acesso."
+      return <>Há uma contestação de pagamento nesta assinatura. <LinkDoSuporte>Fale com o suporte</LinkDoSuporte> para regularizar o acesso.</>
     case "acima_do_limite":
       return "Sua conta está acima do limite do plano. Reduza quartos, usuários ou pousadas, ou faça upgrade. Nenhum dado foi apagado."
     default:
