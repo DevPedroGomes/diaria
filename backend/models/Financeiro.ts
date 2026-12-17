@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { db, financeiroLancamentos, type Executor } from '../db/index.js';
 import { TIMEZONE } from '../utils/datas.js';
 import {
@@ -112,6 +112,26 @@ export class FinanceiroModel {
           estimado: sql`${financeiroLancamentos.estimado} OR excluded.estimado`,
         },
       });
+  }
+
+  /** Valor já lançado para uma referência externa; 0 se não há lançamento. */
+  static async valorLancado(categoria: Categoria, referenciaExterna: string, executor: Executor = db): Promise<number> {
+    const [row] = await executor
+      .select({ valor: financeiroLancamentos.valorCentavos })
+      .from(financeiroLancamentos)
+      .where(and(eq(financeiroLancamentos.categoria, categoria), eq(financeiroLancamentos.referenciaExterna, referenciaExterna)))
+      .limit(1);
+    return row?.valor ?? 0;
+  }
+
+  /** A pousada já pagou alguma fatura de assinatura? */
+  static async temReceitaDeAssinatura(pousadaId: number, executor: Executor = db): Promise<boolean> {
+    const [row] = await executor
+      .select({ id: financeiroLancamentos.id })
+      .from(financeiroLancamentos)
+      .where(and(eq(financeiroLancamentos.pousadaId, pousadaId), eq(financeiroLancamentos.categoria, 'receita_assinatura')))
+      .limit(1);
+    return Boolean(row);
   }
 
   /** Competência atual, no fuso da operação. */

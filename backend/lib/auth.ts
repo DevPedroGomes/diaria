@@ -7,6 +7,7 @@ import { sendContaExistenteEmail, sendPasswordResetEmail, sendVerificationEmail 
 import { origensPermitidas, urlDoApp } from '../utils/origens.js';
 import { sanearOrigem } from '../utils/origem.js';
 import { contextoDosCabecalhos, registrarCadastro } from './conversoes.js';
+import { avisarContaNova } from './avisosDoNegocio.js';
 
 // Better Auth Secret (required)
 const secret = process.env.BETTER_AUTH_SECRET;
@@ -166,6 +167,7 @@ export const auth = betterAuth({
         // Conversão de cadastro para a Meta (com consentimento). Pela fila e sem
         // await: falha de medição não pode atrapalhar o cadastro.
         after: async (usuario, ctx) => {
+          avisarContaNova(usuario);
           const cabecalhos = (ctx as { request?: Request; headers?: Headers } | null | undefined);
           registrarCadastro(
             usuario as { id: string; email: string; origem?: unknown; createdAt?: Date },

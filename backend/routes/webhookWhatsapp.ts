@@ -10,6 +10,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { assinaturaValida } from '../lib/metaWhatsapp.js';
 import { receberWebhook } from '../models/WhatsappBusiness.js';
 import { reportarErro } from '../lib/observabilidade.js';
+import { anotarErro } from '../middleware/avisoDeErro.js';
 
 const router = Router();
 
@@ -37,7 +38,8 @@ router.post('/', express.raw({ type: '*/*', limit: '1mb' }), async (req: Request
   } catch (err) {
     // 500 faz a Meta reenviar (a mensagem repetida é descartada pelo wamid).
     console.error('[WhatsApp] falha ao receber webhook:', err);
-    reportarErro(err, { webhook: 'whatsapp' });
+    reportarErro(err, { webhook: 'whatsapp' }, { avisar: false });
+    anotarErro(res, err);
     res.sendStatus(500);
   }
 });

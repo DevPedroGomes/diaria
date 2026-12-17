@@ -12,6 +12,7 @@
 import { PgBoss } from 'pg-boss';
 import { TIMEZONE } from '../utils/datas.js';
 import { reportarErro } from './observabilidade.js';
+import { avisarEmailQueDesistiu } from './avisosDoNegocio.js';
 import { limpeza } from '../jobs/limpeza.js';
 import { expirarPreReservas, finalizarEstadiasVencidas } from '../jobs/estadias.js';
 import { anonimizarHospedesAntigos } from '../models/Conta.js';
@@ -95,14 +96,16 @@ export async function processarLote(
   fila: string,
   fn: Trabalhador,
   jobs: JobDaFila[],
-  alertar: (erro: unknown, contexto: Record<string, unknown>) => void = reportarErro,
+  alertar: (erro: unknown, contexto: Record<string, unknown>, opcoes?: { avisar?: boolean }) => void = reportarErro,
 ): Promise<void> {
   for (const job of jobs) {
     try {
       await fn(job.data);
     } catch (err) {
       if (job.retryCount >= job.retryLimit) {
-        alertar(err, { fila, jobId: job.id, tentativas: job.retryCount + 1, dlq: nomeDaDlq(fila) });
+        const ehEmail = fila === FILAS.email;
+        alertar(err, { fila, jobId: job.id, tentativas: job.retryCount + 1, dlq: nomeDaDlq(fila) }, { avisar: !ehEmail });
+        if (ehEmail) avisarEmailQueDesistiu(err, job.data?.assunto);
       }
       throw err;
     }

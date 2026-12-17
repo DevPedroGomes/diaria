@@ -55,6 +55,11 @@ export function segredoDoWebhook(): string {
   return s;
 }
 
+/** Chave secreta (`sk_`) ou restrita (`rk_`): as duas existem em produção e em teste. */
+export function modoDaChave(chave: string | undefined): 'PRODUÇÃO' | 'teste' {
+  return /^(sk|rk)_live_/.test(chave?.trim() ?? '') ? 'PRODUÇÃO' : 'teste';
+}
+
 /**
  * Aviso no boot. Billing desligado é um estado legítimo (é o estado atual), mas
  * precisa ser visível no log — não pode ser descoberto quando o primeiro
@@ -62,8 +67,7 @@ export function segredoDoWebhook(): string {
  */
 export function avisarEstadoDoBilling(): void {
   if (billingHabilitado()) {
-    const modo = process.env.STRIPE_SECRET_KEY?.startsWith('sk_live_') ? 'PRODUÇÃO' : 'teste';
-    console.log(`[Billing] habilitado — Stripe em modo ${modo}`);
+    console.log(`[Billing] habilitado — Stripe em modo ${modoDaChave(process.env.STRIPE_SECRET_KEY)}`);
     if (!process.env.STRIPE_WEBHOOK_SECRET?.trim()) {
       console.warn('[Billing] STRIPE_WEBHOOK_SECRET ausente — webhooks serão RECUSADOS');
     }

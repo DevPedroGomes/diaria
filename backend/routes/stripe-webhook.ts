@@ -11,6 +11,8 @@ import { competenciaDe } from '../utils/margem.js';
 import { TIMEZONE } from '../utils/datas.js';
 import { registrarAssinatura } from '../lib/conversoes.js';
 import { reportarErro } from '../lib/observabilidade.js';
+import { avisarFatos, avisarWebhookRecusado, fatosDaMudanca, type Fato, type MudancaDeAssinatura } from '../lib/avisosDoNegocio.js';
+import { anotarErro } from '../middleware/avisoDeErro.js';
 
 const router = Router();
 
@@ -169,7 +171,11 @@ const leituraReal: LeituraStripe = {
   cobranca: (id) => stripe().charges.retrieve(id),
 };
 
-type Efeito = (tx: Executor) => Promise<void>;
+/**
+ * O que um evento faz no banco. Os avisos ao dono só são anotados em `fatos`:
+ * saem depois do commit, e transação desfeita não avisa nada.
+ */
+type Efeito = (tx: Executor, fatos: Fato[]) => Promise<void>;
 
 /**
  * Aplica o estado atual de uma assinatura do Stripe à linha local.
@@ -178,20 +184,22 @@ type Efeito = (tx: Executor) => Promise<void>;
  * corrente diferente desta, só um estado ATIVO desta substitui a corrente.
  * Sem isso, o cancelamento (ou a expiração de um checkout abandonado) de uma
  * segunda assinatura derrubava o acesso de quem continua pagando a primeira.
+ *
+ * Devolve o antes e o depois, ou null quando nada foi aplicado.
  */
-async function aplicarAssinatura(sub: Stripe.Subscription, tx: Executor): Promise<void> {
+async function aplicarAssinatura(sub: Stripe.Subscription, tx: Executor): Promise<MudancaDeAssinatura | null> {
   const customerId = idDe(sub.customer as string | { id: string });
   if (!customerId) {
     console.error('[Stripe] assinatura sem customer:', sub.id);
-    return;
+    return null;
   }
 
-  const local = await AssinaturaModel.buscarPorCustomer(customerId, tx);
+  const local = await AssinaturaModel.travarPorCustomer(customerId, tx);
   if (!local) {
     // Customer que não bate com nenhuma pousada: conta criada fora do nosso
     // fluxo, ou ambiente trocado (chave de teste contra banco de produção).
     console.error(`[Stripe] customer ${customerId} não corresponde a nenhuma assinatura local`);
-    return;
+    return null;
   }
 
   const status = traduzirStatus(sub.status);
@@ -199,7 +207,7 @@ async function aplicarAssinatura(sub: Stripe.Subscription, tx: Executor): Promis
     console.warn(
       `[Stripe] ignorando ${sub.id} (${sub.status}): a assinatura corrente da pousada ${local.pousadaId} é ${local.stripeSubscriptionId}`,
     );
-    return;
+    return null;
   }
 
   // O Price é o que está sendo cobrado. O metadata só é escrito pelo nosso
@@ -214,8 +222,7 @@ async function aplicarAssinatura(sub: Stripe.Subscription, tx: Executor): Promis
     ?? (meta.ciclo === 'mensal' || meta.ciclo === 'anual' ? meta.ciclo : null)
     ?? (local.ciclo as Ciclo | null);
 
-  await AssinaturaModel.aplicarDoStripe({
-    stripeCustomerId: customerId,
+  const depois = {
     stripeSubscriptionId: sub.id,
     status,
     plano,
@@ -224,16 +231,50 @@ async function aplicarAssinatura(sub: Stripe.Subscription, tx: Executor): Promis
     // O Portal do cliente agenda por `cancel_at` nas assinaturas de cobrança
     // flexível (o padrão das versões atuais da API) e deixa o outro campo falso.
     cancelaNoFim: Boolean(sub.cancel_at_period_end || sub.cancel_at),
-  }, tx);
+  };
+  // Lido antes de aplicar: a receita desta própria fatura entra depois.
+  const jaPagou = await FinanceiroModel.temReceitaDeAssinatura(local.pousadaId, tx);
+  await AssinaturaModel.aplicarDoStripe({ stripeCustomerId: customerId, ...depois }, tx);
+  return {
+    pousadaId: local.pousadaId,
+    antes: {
+      stripeSubscriptionId: local.stripeSubscriptionId,
+      status: local.status as StatusAssinatura,
+      plano: local.plano as CodigoPlano | null,
+      ciclo: local.ciclo as Ciclo | null,
+      periodoTerminaEm: local.periodoTerminaEm,
+      cancelaNoFim: local.cancelaNoFim,
+    },
+    depois,
+    statusNoStripe: sub.status,
+    jaPagou,
+  };
+}
+
+/** Aplica a assinatura e anota o que a mudança significa para o dono. */
+function efeitoDaAssinatura(sub: Stripe.Subscription, cobranca?: { valor: number | null | undefined; moeda: string | null | undefined }): Efeito {
+  return async (tx, fatos) => {
+    const mudanca = await aplicarAssinatura(sub, tx);
+    const preco = sub.items?.data?.[0]?.price;
+    if (mudanca) fatos.push(...fatosDaMudanca(mudanca, cobranca?.valor ?? preco?.unit_amount, cobranca?.moeda ?? preco?.currency));
+  };
 }
 
 /**
  * Aplica uma assinatura fora do fluxo de webhook — usado logo após a troca de
  * plano, para a tela refletir o novo estado sem esperar o evento chegar. O
- * webhook que vier depois reaplica o mesmo estado (idempotente).
+ * webhook que vier depois reaplica o mesmo estado (idempotente), sem novo aviso.
+ * A reconciliação desliga o aviso daqui porque manda o dela.
  */
-export async function aplicarAssinaturaAgora(sub: Stripe.Subscription): Promise<void> {
-  await db.transaction((tx) => aplicarAssinatura(sub, tx));
+export async function aplicarAssinaturaAgora(
+  sub: Stripe.Subscription, { avisar = true }: { avisar?: boolean } = {},
+): Promise<MudancaDeAssinatura | null> {
+  const mudanca = await db.transaction((tx) => aplicarAssinatura(sub, tx));
+  if (mudanca && avisar) {
+    const preco = sub.items?.data?.[0]?.price;
+    avisarFatos(fatosDaMudanca(mudanca, preco?.unit_amount, preco?.currency));
+  }
+  return mudanca;
 }
 
 /**
@@ -296,7 +337,7 @@ async function reavaliarAcesso(customerId: string, leitura: LeituraStripe): Prom
   const local = await AssinaturaModel.buscarPorCustomer(customerId);
   if (!local?.stripeSubscriptionId) return [];
   const sub = await leitura.assinatura(local.stripeSubscriptionId);
-  return [(tx) => aplicarAssinatura(sub, tx)];
+  return [efeitoDaAssinatura(sub)];
 }
 
 /**
@@ -308,17 +349,22 @@ async function efeitosDoReembolso(evento: Stripe.Event, leitura: LeituraStripe):
   const cobranca = evento.data.object as Stripe.Charge;
   const customerId = idDe(cobranca.customer as string | { id: string } | null);
   if (!customerId) return [];
-  const estorno: Efeito = async (tx) => {
-    const local = await AssinaturaModel.buscarPorCustomer(customerId, tx);
+  const estorno: Efeito = async (tx, fatos) => {
+    const local = await AssinaturaModel.travarPorCustomer(customerId, tx);
     if (!local) {
       console.error(`[Stripe] reembolso ${cobranca.id} de customer ${customerId} sem pousada correspondente`);
       return;
+    }
+    const total = cobranca.amount_refunded ?? 0;
+    const antes = await FinanceiroModel.valorLancado('estorno_assinatura', cobranca.id, tx);
+    if (total > antes) {
+      fatos.push({ tipo: 'estorno', pousadaId: local.pousadaId, valorCentavos: total - antes, totalCentavos: total, moeda: cobranca.currency });
     }
     await FinanceiroModel.acumular({
       pousadaId: local.pousadaId,
       competencia: competenciaDoEvento(evento),
       categoria: 'estorno_assinatura',
-      valorCentavos: cobranca.amount_refunded ?? 0,
+      valorCentavos: total,
       moeda: cobranca.currency ?? 'brl',
       descricao: 'Reembolso de cobrança',
       referenciaExterna: cobranca.id,
@@ -343,8 +389,8 @@ async function efeitosDaContestacao(evento: Stripe.Event, leitura: LeituraStripe
   const customerId = idDe((await leitura.cobranca(chargeId)).customer as string | { id: string } | null);
   if (!customerId) return [];
 
-  const efeito: Efeito = async (tx) => {
-    const local = await AssinaturaModel.buscarPorCustomer(customerId, tx);
+  const efeito: Efeito = async (tx, fatos) => {
+    const local = await AssinaturaModel.travarPorCustomer(customerId, tx);
     if (!local) {
       console.error(`[Stripe] contestação ${disputa.id} de customer ${customerId} sem pousada correspondente`);
       return;
@@ -357,17 +403,47 @@ async function efeitosDaContestacao(evento: Stripe.Event, leitura: LeituraStripe
       referenciaExterna: disputa.id,
     };
     await FinanceiroModel.registrar({ ...lancamento, categoria: 'estorno_assinatura', descricao: 'Contestação de pagamento' }, tx);
+    const avisar = (tipo: Fato['tipo'], novo: boolean) => {
+      if (novo) fatos.push({ tipo, pousadaId: local.pousadaId, valorCentavos: disputa.amount, moeda: disputa.currency });
+    };
     if (evento.type === 'charge.dispute.created') {
       await AssinaturaModel.definirDisputa(customerId, 'aberta', tx);
-      reportarErro(new Error(`Contestação de pagamento ${disputa.id} aberta`), { pousadaId: local.pousadaId });
+      avisar('contestacao_aberta', local.disputaStatus !== 'aberta');
+      // No celular vai o aviso próprio da contestação, não o de erro.
+      reportarErro(new Error(`Contestação de pagamento ${disputa.id} aberta`), { pousadaId: local.pousadaId }, { avisar: false });
     } else if (disputa.status === 'won') {
-      await FinanceiroModel.registrar({ ...lancamento, categoria: 'receita_assinatura', descricao: 'Contestação ganha: valor devolvido' }, tx);
+      const nova = await FinanceiroModel.registrar({ ...lancamento, categoria: 'receita_assinatura', descricao: 'Contestação ganha: valor devolvido' }, tx);
+      avisar('contestacao_ganha', nova);
       await AssinaturaModel.definirDisputa(customerId, null, tx);
     } else {
       await AssinaturaModel.definirDisputa(customerId, 'perdida', tx);
+      avisar('contestacao_perdida', local.disputaStatus !== 'perdida');
     }
   };
   return [efeito, ...(await reavaliarAcesso(customerId, leitura))];
+}
+
+/**
+ * Recusa na primeira compra. Não sai da mudança de estado: a assinatura nasce
+ * `incomplete`, também no meio de uma compra que dá certo, e só a fatura recusada
+ * diz que o pagamento não passou. Cada cartão tentado repete o evento da mesma
+ * fatura, e por isso a chave é ela.
+ */
+function compraRecusada(fatura: Stripe.Invoice, sub: Stripe.Subscription): Efeito {
+  return async (tx, fatos) => {
+    const customerId = idDe(sub.customer as string | { id: string });
+    if (!customerId || (sub.status !== 'incomplete' && sub.status !== 'incomplete_expired')) return;
+    const local = await AssinaturaModel.buscarPorCustomer(customerId, tx);
+    if (!local) return;
+    fatos.push({
+      tipo: 'compra_recusada',
+      pousadaId: local.pousadaId,
+      ...pelaPrice(sub.items?.data?.[0]?.price?.id),
+      valorCentavos: fatura.amount_due,
+      moeda: fatura.currency,
+      chave: `compra-recusada:${fatura.id ?? sub.id}`,
+    });
+  };
 }
 
 /**
@@ -382,7 +458,7 @@ async function prepararEfeitos(evento: Stripe.Event, leitura: LeituraStripe): Pr
     case 'customer.subscription.updated':
     case 'customer.subscription.deleted': {
       const sub = await leitura.assinatura((evento.data.object as Stripe.Subscription).id);
-      return [(tx) => aplicarAssinatura(sub, tx)];
+      return [efeitoDaAssinatura(sub)];
     }
 
     case 'checkout.session.completed': {
@@ -391,7 +467,7 @@ async function prepararEfeitos(evento: Stripe.Event, leitura: LeituraStripe): Pr
       const subId = idDe(sessao.subscription as string | { id: string } | null);
       if (!subId) return [];
       const sub = await leitura.assinatura(subId);
-      return [(tx) => aplicarAssinatura(sub, tx)];
+      return [efeitoDaAssinatura(sub, { valor: sessao.amount_total, moeda: sessao.currency })];
     }
 
     case 'invoice.payment_failed':
@@ -403,7 +479,9 @@ async function prepararEfeitos(evento: Stripe.Event, leitura: LeituraStripe): Pr
       const subId = assinaturaDaFatura(fatura);
       if (subId) {
         const sub = await leitura.assinatura(subId);
-        efeitos.push((tx) => aplicarAssinatura(sub, tx));
+        const recusada = evento.type === 'invoice.payment_failed';
+        efeitos.push(efeitoDaAssinatura(sub, { valor: recusada ? fatura.amount_due : fatura.amount_paid, moeda: fatura.currency }));
+        if (recusada) efeitos.push(compraRecusada(fatura, sub));
       }
       if (evento.type === 'invoice.paid' && (fatura.amount_paid ?? 0) > 0) {
         const taxa = await leitura.taxaDaFatura(fatura);
@@ -439,14 +517,18 @@ export async function processarEvento(
 ): Promise<'processado' | 'duplicado'> {
   const efeitos = await prepararEfeitos(evento, leitura);
 
-  return db.transaction(async (tx) => {
+  const fatos: Fato[] = [];
+
+  const resultado = await db.transaction(async (tx) => {
     const novo = await AssinaturaModel.registrarEvento(evento.id, evento.type, tx);
     if (!novo) return 'duplicado' as const;
     for (const efeito of efeitos) {
-      await efeito(tx);
+      await efeito(tx, fatos);
     }
     return 'processado' as const;
   });
+  avisarFatos(fatos);
+  return resultado;
 }
 
 /**
@@ -467,6 +549,7 @@ router.post('/', express.raw({ type: 'application/json' }), async (req: Request,
   } catch (err) {
     // Assinatura inválida = requisição não veio do Stripe. 400 sem detalhe.
     console.error('[Stripe] assinatura de webhook inválida:', err instanceof Error ? err.message : err);
+    avisarWebhookRecusado();
     return res.status(400).send('assinatura inválida');
   }
 
@@ -500,6 +583,7 @@ router.post('/', express.raw({ type: 'application/json' }), async (req: Request,
   } catch (err) {
     // 500 faz o Stripe reenviar — é o que queremos numa falha transitória.
     console.error(`[Stripe] falha ao processar ${evento.type} (${evento.id}):`, err);
+    anotarErro(res, err, `webhook do Stripe (${evento.type})`);
     res.status(500).json({ recebido: false });
   }
 });

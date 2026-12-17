@@ -5,6 +5,7 @@ import { runMigrations } from './db/migrate.js';
 import { assertCpfCryptoConfigurada } from './utils/crypto.js';
 import { TIMEZONE } from './utils/datas.js';
 import { avisarEstadoDoBilling } from './lib/stripe.js';
+import { aguardarAvisos, registrarEstadoDosAvisos } from './lib/avisoDoDono.js';
 import { descarregarErros, iniciarObservabilidade, reportarErro } from './lib/observabilidade.js';
 import { iniciarFila, pararFila } from './lib/fila.js';
 import { problemasDeProducao } from './lib/configProducao.js';
@@ -56,6 +57,7 @@ async function iniciarServidor() {
     }
 
     avisarEstadoDoBilling();
+    registrarEstadoDosAvisos();
     await iniciarObservabilidade();
 
     // Test database connection
@@ -107,6 +109,7 @@ async function iniciarServidor() {
         if (err) console.error('[Shutdown] Erro ao fechar o servidor HTTP:', err);
         try {
           await pararFila();
+          await aguardarAvisos();
           await closeConnection();
         } catch (e) {
           console.error('[Shutdown] Erro ao fechar o pool:', e);

@@ -130,6 +130,21 @@ export class AssinaturaModel {
     return row ?? null;
   }
 
+  /**
+   * Como `buscarPorCustomer`, travando a linha até o fim da transação. O Stripe
+   * entrega os eventos de uma compra quase juntos: sem a trava, dois deles leem o
+   * mesmo estado anterior e os dois concluem que a assinatura acabou de mudar.
+   */
+  static async travarPorCustomer(stripeCustomerId: string, tx: Executor) {
+    const [row] = await tx
+      .select()
+      .from(assinaturas)
+      .where(eq(assinaturas.stripeCustomerId, stripeCustomerId))
+      .limit(1)
+      .for('update');
+    return row ?? null;
+  }
+
   /** Converte a linha do banco no estado que a lógica pura entende. */
   static paraEstado(row: {
     status: string;

@@ -5,6 +5,7 @@
 import { randomBytes } from 'node:crypto';
 import { pool } from '../db/index.js';
 import { buscarIcal, feedCompleto, gerarIcal, IcalRecusado, lerIcal, MENSAGEM_FEED_INCOMPLETO, mensagemDeFalha, type EventoIcal } from '../lib/ical.js';
+import { avisarIcalComFalha } from '../lib/avisosDoNegocio.js';
 import { hojeLocal } from '../utils/datas.js';
 import AssinaturaModel from './Assinatura.js';
 
@@ -285,15 +286,17 @@ export async function sincronizarTodas(
      WHERE posicao <= $1 ORDER BY ultima_tentativa NULLS FIRST LIMIT 500`,
     [MAX_CALENDARIOS_POR_POUSADA, await AssinaturaModel.pousadasBloqueadas()],
   );
-  let falhas = 0;
+  const falhas: Array<{ pousadaId: number; canal: string }> = [];
   let proximo = 0;
   const trabalhador = async () => {
     while (proximo < rows.length) {
-      await sincronizarImportacao(rows[proximo++], buscar).catch(() => { falhas++; });
+      const imp = rows[proximo++];
+      await sincronizarImportacao(imp, buscar).catch(() => { falhas.push({ pousadaId: imp.pousada_id, canal: imp.canal }); });
     }
   };
   await Promise.all(Array.from({ length: CONCORRENCIA_SINCRONIZACAO }, trabalhador));
-  return { calendarios: rows.length, falhas };
+  avisarIcalComFalha(falhas);
+  return { calendarios: rows.length, falhas: falhas.length };
 }
 
 /** A pousada já chegou ao teto de calendários? */
