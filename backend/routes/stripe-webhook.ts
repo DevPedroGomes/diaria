@@ -221,7 +221,9 @@ async function aplicarAssinatura(sub: Stripe.Subscription, tx: Executor): Promis
     plano,
     ciclo,
     periodoTerminaEm: fimDoPeriodo(sub),
-    cancelaNoFim: Boolean(sub.cancel_at_period_end),
+    // O Portal do cliente agenda por `cancel_at` nas assinaturas de cobrança
+    // flexível (o padrão das versões atuais da API) e deixa o outro campo falso.
+    cancelaNoFim: Boolean(sub.cancel_at_period_end || sub.cancel_at),
   }, tx);
 }
 
