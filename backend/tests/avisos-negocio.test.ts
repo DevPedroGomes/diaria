@@ -32,6 +32,7 @@ describe('avisos ao dono', { skip: !temBanco && 'DATABASE_URL não definida' }, 
     (await import('../lib/stripe.js')).usarStripeDeTeste({ webhooks: assinador.webhooks } as never);
     dono = await app.usuario('dona@teste.com', 'Dona Teste');
     pousada = await app.pousada(dono, 'Pousada Mar');
+    await ntfy.esperar(2); // conta nova e teste iniciado desta preparação
   });
   beforeEach(async () => {
     await ntfy.zerar();
@@ -91,7 +92,7 @@ describe('avisos ao dono', { skip: !temBanco && 'DATABASE_URL não definida' }, 
       const ana = await app.usuario('teste@teste.com', 'Ana');
       await ntfy.zerar();
       const id = await app.pousada(ana, 'Pousada Sol');
-      const [a, ...resto] = await ntfy.ler();
+      const [a, ...resto] = await ntfy.esperar(1);
       assert.equal(a.title, 'Diária: teste iniciado: Pousada Sol');
       assert.match(a.message, /^Dono: Ana\nE-mail: teste@teste\.com\nPlano: teste grátis\nVale até: \d{2}\/\d{2}\/\d{4}$/);
       assert.equal(a.priority, 3);

@@ -31,6 +31,15 @@ export function ligarNtfy() {
   return {
     pedidos,
     responderCom(fn: () => Promise<Response>) { responder = fn; },
+    /**
+     * Espera chegarem `quantos` avisos e então lê. Para o que nasce de trabalho sem
+     * await (o teste grátis avisa depois das boas-vindas): tempo fixo falha em máquina lenta.
+     */
+    async esperar(quantos: number): Promise<Recebido[]> {
+      const limite = Date.now() + 5000;
+      while (recebidos.length < quantos && Date.now() < limite) await new Promise((ok) => setTimeout(ok, 10));
+      return this.ler();
+    },
     /** Espera o que está a caminho e devolve os avisos desde a última leitura. */
     async ler(): Promise<Recebido[]> {
       // O `finish` da resposta e os hooks de cadastro rodam logo depois de o cliente receber.
