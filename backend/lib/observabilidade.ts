@@ -9,6 +9,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
+import { aguardarAvisos, avisarErro } from './avisoDoDono.js';
 
 declare global {
   namespace Express {
@@ -68,8 +69,19 @@ export async function iniciarObservabilidade(): Promise<void> {
   }
 }
 
-/** Envia um erro ao Sentry, se configurado. Nunca lança. */
-export function reportarErro(erro: unknown, contexto: Record<string, unknown> = {}): void {
+/** O que no contexto diz onde o erro aconteceu, do mais específico ao menos. */
+const CAMPOS_DE_ORIGEM = ['job', 'fila', 'webhook', 'servico', 'origem'] as const;
+
+/**
+ * Envia um erro ao celular do dono e ao Sentry, cada um se configurado. Nunca
+ * lança. `avisar: false` é para quem já tem aviso próprio: a resposta 5xx
+ * (middleware/avisoDeErro.ts), a contestação e o e-mail que desistiu.
+ */
+export function reportarErro(erro: unknown, contexto: Record<string, unknown> = {}, { avisar = true }: { avisar?: boolean } = {}): void {
+  if (avisar) {
+    const campo = CAMPOS_DE_ORIGEM.find((c) => typeof contexto[c] === 'string');
+    avisarErro({ onde: campo ? String(contexto[campo]) : 'segundo plano', erro });
+  }
   if (!sentry) return;
   try {
     sentry.captureException(erro, { extra: contexto });
@@ -80,6 +92,7 @@ export function reportarErro(erro: unknown, contexto: Record<string, unknown> = 
 
 /** Dá tempo de o SDK despachar o que está na fila antes de o processo sair. */
 export async function descarregarErros(): Promise<void> {
+  await aguardarAvisos(2000);
   if (!sentry) return;
   await sentry.flush(2000).catch(() => false);
 }

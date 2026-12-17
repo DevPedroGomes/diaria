@@ -36,7 +36,8 @@ router.post('/erro', limite, (req: Request, res: Response) => {
   console.error('[ErroCliente]', JSON.stringify(registro));
   const erro = new Error(`[cliente] ${mensagem}`);
   if (registro.stack) erro.stack = registro.stack;
-  reportarErro(erro, { pagina: registro.pagina, origem: 'navegador' });
+  // Rota aberta: o texto é de quem mandou, e não pode tocar o celular do dono.
+  reportarErro(erro, { pagina: registro.pagina, origem: 'navegador' }, { avisar: false });
   res.status(204).end();
 });
 

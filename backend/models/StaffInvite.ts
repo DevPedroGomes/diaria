@@ -247,6 +247,20 @@ export class StaffInviteModel {
     return Number(n) || 0;
   }
 
+  /** Há convite válido para este e-mail, de qualquer pousada? */
+  static async temConvitePendente(email: string): Promise<boolean> {
+    const [row] = await db
+      .select({ id: staffInvites.id })
+      .from(staffInvites)
+      .where(and(
+        eq(staffInvites.email, email.toLowerCase().trim()),
+        eq(staffInvites.status, 'pending'),
+        sql`${staffInvites.expiresAt} > now()`,
+      ))
+      .limit(1);
+    return Boolean(row);
+  }
+
   /** Pousada de um convite pendente, sem validar nada além da existência. */
   static async pousadaDoConvite(token: string): Promise<number | null> {
     const [row] = await db

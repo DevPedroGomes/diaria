@@ -28,6 +28,14 @@ describe('páginas legais', () => {
     }
   });
 
+  it('onde a tela manda falar com o suporte há link para o contato do rodapé', () => {
+    assert.match(ler('components/billing/LinkDoSuporte.tsx'), /NEXT_PUBLIC_CONTATO_EMAIL[\s\S]*mailto:\$\{CONTATO\}/);
+    for (const arquivo of ['components/billing/AvisoAssinatura.tsx', 'app/assinatura/page.tsx']) {
+      const soltos = ler(arquivo).replace(/<LinkDoSuporte>.*?<\/LinkDoSuporte>/g, '').match(/com o suporte/g);
+      assert.equal(soltos, null, arquivo);
+    }
+  });
+
   it('não promete o que o código não garante', () => {
     const privacidade = ler('app/privacidade/page.tsx');
     assert.doesNotMatch(privacidade, /sem uso para treinar/, 'lib/llm.ts aceita qualquer API compatível');

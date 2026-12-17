@@ -33,6 +33,7 @@ import { requerAssinaturaAtiva } from './middleware/assinatura.js';
 import { agenteConfigurado } from './lib/llm.js';
 import { metaConfigurada } from './lib/metaWhatsapp.js';
 import { requestId } from './lib/observabilidade.js';
+import { avisarErros5xx } from './middleware/avisoDeErro.js';
 import { exigirOrigemConfiavel } from './middleware/origemConfiavel.js';
 
 /**
@@ -47,6 +48,8 @@ app.set('trust proxy', 1);
 
 // Primeiro de tudo: todo log e toda resposta de erro carregam o mesmo id.
 app.use(requestId);
+// Antes de tudo que responde: os webhooks e o better-auth vêm antes do activityLogger.
+app.use(avisarErros5xx);
 
 // ==========================================
 // Security Headers

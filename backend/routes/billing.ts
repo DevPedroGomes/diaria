@@ -1,3 +1,4 @@
+import type Stripe from 'stripe';
 import { Router, Request, Response } from 'express';
 import { criarLimitador } from '../utils/limitadores.js';
 import AssinaturaModel from '../models/Assinatura.js';
@@ -8,7 +9,7 @@ import { billingHabilitado, stripe } from '../lib/stripe.js';
 import { PLANOS, ehCiclo, ehCodigoPlano, planosVendaveis, stripePriceId, type CodigoPlano } from '../config/planos.js';
 import { limitesVigentes, motivosParaNaoCaber, temAssinaturaViva, type UsoAtual } from '../utils/assinatura.js';
 import { lerDocumentoFiscal } from '../utils/documentoFiscal.js';
-import { abrirCheckout, customerDaPousada, metadataDaAssinatura } from '../lib/checkout.js';
+import { abrirCheckout, customerDaPousada, metadataDaAssinatura, pagamentoEmConfirmacao } from '../lib/checkout.js';
 import { aplicarAssinaturaAgora } from './stripe-webhook.js';
 import { urlDoApp } from '../utils/origens.js';
 import { chaveDeRateLimit } from '../utils/rede.js';
@@ -49,8 +50,12 @@ function recusarSeCoberta(row: { cobertaPorPousadaId: number | null } | null, re
   return true;
 }
 
-/** Status do Stripe em que a assinatura ainda cobra ou pode voltar a cobrar. */
-const STATUS_VIVOS_NO_STRIPE: string[] = ['active', 'trialing', 'past_due', 'unpaid', 'paused', 'incomplete'];
+/**
+ * Status do Stripe em que a assinatura ainda cobra ou pode voltar a cobrar.
+ * `incomplete` fica fora: é compra que não foi paga, e trava a nova tentativa por
+ * até 23 h se contar como assinatura.
+ */
+const STATUS_VIVOS_NO_STRIPE: string[] = ['active', 'trialing', 'past_due', 'unpaid', 'paused'];
 
 function recusarJaAssina(res: Response, status: string) {
   return res.status(409).json({
@@ -61,6 +66,46 @@ function recusarJaAssina(res: Response, status: string) {
       : 'Sua assinatura tem um pagamento pendente. Regularize em "Gerenciar assinatura".',
     usarTrocaDePlano: status === 'ativa',
   });
+}
+
+/** Compra anterior com o pagamento a caminho: outra agora cobraria duas vezes. */
+async function recusarSeEmConfirmacao(naoPagas: Stripe.Subscription[], res: Response): Promise<boolean> {
+  for (const compra of naoPagas) {
+    if (!(await pagamentoEmConfirmacao(compra))) continue;
+    res.status(409).json({
+      sucesso: false,
+      codigo: 'BILLING_EM_CONFIRMACAO',
+      mensagem: 'Seu pagamento anterior ainda está sendo confirmado. Aguarde alguns minutos antes de tentar de novo.',
+    });
+    return true;
+  }
+  return false;
+}
+
+/** O que a pessoa quer comprar. null = pedido recusado, resposta já enviada. */
+function lerPedidoDeCompra(req: Request, res: Response) {
+  const { plano, ciclo } = req.body ?? {};
+  if (!ehCodigoPlano(plano) || !ehCiclo(ciclo)) {
+    res.status(400).json({ sucesso: false, mensagem: 'Plano ou ciclo inválido' });
+    return null;
+  }
+
+  const priceId = stripePriceId(plano, ciclo);
+  if (!priceId) {
+    res.status(503).json({
+      sucesso: false,
+      mensagem: 'Este plano ainda não está disponível para contratação.',
+    });
+    return null;
+  }
+  const documento = lerDocumentoFiscal(req.body.documento);
+  if (!documento) {
+    res.status(400).json({
+      sucesso: false, codigo: 'BILLING_DOCUMENTO', mensagem: 'Informe um CPF ou CNPJ válido para a nota fiscal.',
+    });
+    return null;
+  }
+  return { plano, ciclo, priceId, documento };
 }
 
 /** O uso de hoje estoura os limites do plano escolhido? Responde 409 com o motivo. */
@@ -153,24 +198,9 @@ router.post('/checkout', requireOwner, limiteDeSessao, async (req: Request, res:
     return res.status(403).json({ sucesso: false, mensagem: 'Pousada não configurada' });
   }
 
-  const { plano, ciclo } = req.body ?? {};
-  if (!ehCodigoPlano(plano) || !ehCiclo(ciclo)) {
-    return res.status(400).json({ sucesso: false, mensagem: 'Plano ou ciclo inválido' });
-  }
-
-  const priceId = stripePriceId(plano, ciclo);
-  if (!priceId) {
-    return res.status(503).json({
-      sucesso: false,
-      mensagem: 'Este plano ainda não está disponível para contratação.',
-    });
-  }
-  const documento = lerDocumentoFiscal(req.body.documento);
-  if (!documento) {
-    return res.status(400).json({
-      sucesso: false, codigo: 'BILLING_DOCUMENTO', mensagem: 'Informe um CPF ou CNPJ válido para a nota fiscal.',
-    });
-  }
+  const pedido = lerPedidoDeCompra(req, res);
+  if (!pedido) return;
+  const { plano, ciclo, priceId, documento } = pedido;
 
   try {
     const [pousada, assinatura, uso] = await Promise.all([
@@ -212,7 +242,10 @@ router.post('/checkout', requireOwner, limiteDeSessao, async (req: Request, res:
       return recusarJaAssina(res, local?.status ?? 'ativa');
     }
 
-    const url = await abrirCheckout({ pousadaId, customerId, priceId, plano, ciclo, documento });
+    const naoPagas = assinaturasDoCliente.data.filter((s) => s.status === 'incomplete');
+    if (await recusarSeEmConfirmacao(naoPagas, res)) return;
+
+    const url = await abrirCheckout({ pousadaId, customerId, priceId, plano, ciclo, documento, naoPagas: naoPagas.map((s) => s.id) });
 
     // IP e user agent para o evento de assinatura, que sai do webhook sem navegador.
     guardarContextoDoCheckout(pousadaId, contextoDaRequisicao(req))

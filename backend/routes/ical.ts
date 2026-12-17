@@ -7,6 +7,7 @@ import {
 import { mensagemDeFalha, validarUrlIcal } from '../lib/ical.js';
 import { authorize } from '../middleware/auth.js';
 import { requerAssinaturaAtiva } from '../middleware/assinatura.js';
+import { semAviso } from '../middleware/avisoDeErro.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { sanitizarString, CANAIS_RESERVA } from '../utils/validation.js';
 import { param } from '../utils/http.js';
@@ -80,6 +81,7 @@ router.post('/importacoes/:id/sincronizar', authorize(['admin', 'recepcao']), re
     try {
       res.json({ sucesso: true, resumo: await sincronizarImportacao(imp) });
     } catch (err) {
+      semAviso(res); // link da OTA quebrado: quem avisa é o job, uma vez por dia
       res.status(502).json({ sucesso: false, codigo: 'ICS_004', mensagem: `Não foi possível ler o calendário: ${mensagemDeFalha(err)}` });
     }
   } catch (err) {

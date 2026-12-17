@@ -130,6 +130,21 @@ export class AssinaturaModel {
     return row ?? null;
   }
 
+  /**
+   * Como `buscarPorCustomer`, travando a linha até o fim da transação. O Stripe
+   * entrega os eventos de uma compra quase juntos: sem a trava, dois deles leem o
+   * mesmo estado anterior e os dois concluem que a assinatura acabou de mudar.
+   */
+  static async travarPorCustomer(stripeCustomerId: string, tx: Executor) {
+    const [row] = await tx
+      .select()
+      .from(assinaturas)
+      .where(eq(assinaturas.stripeCustomerId, stripeCustomerId))
+      .limit(1)
+      .for('update');
+    return row ?? null;
+  }
+
   /** Converte a linha do banco no estado que a lógica pura entende. */
   static paraEstado(row: {
     status: string;
@@ -296,6 +311,18 @@ export class AssinaturaModel {
       })
       .where(eq(assinaturas.stripeCustomerId, params.stripeCustomerId));
     return (r.rowCount ?? 0) > 0;
+  }
+
+  /**
+   * Guarda (ou esquece, com null) a compra ainda não paga de quem está em teste. Só
+   * o id: status, prazo do teste e plano ficam como estão. É por ele que a
+   * reconciliação acha a compra que foi paga e teve o webhook perdido.
+   */
+  static async anotarCompraNaoPaga(stripeCustomerId: string, stripeSubscriptionId: string | null, executor: Executor = db) {
+    await executor
+      .update(assinaturas)
+      .set({ stripeSubscriptionId, updatedAt: new Date() })
+      .where(eq(assinaturas.stripeCustomerId, stripeCustomerId));
   }
 
   /** Abre, encerra ou marca como perdida a contestação de pagamento do customer. */

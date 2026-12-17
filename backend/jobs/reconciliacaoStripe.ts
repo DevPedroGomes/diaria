@@ -11,6 +11,7 @@
  */
 import type Stripe from 'stripe';
 import { pool } from '../db/index.js';
+import { avisarReconciliacao, descreverCorrecao } from '../lib/avisosDoNegocio.js';
 import { reportarErro } from '../lib/observabilidade.js';
 import { billingHabilitado, stripe } from '../lib/stripe.js';
 import { aplicarAssinaturaAgora } from '../routes/stripe-webhook.js';
@@ -31,14 +32,21 @@ export async function reconciliarAssinaturas(
   );
 
   let falhas = 0;
+  const correcoes: Array<{ pousadaId: number; texto: string }> = [];
   for (const linha of rows) {
     try {
-      await aplicarAssinaturaAgora(await ler(linha.stripe_subscription_id));
+      const mudanca = await aplicarAssinaturaAgora(await ler(linha.stripe_subscription_id), { avisar: false });
+      const texto = mudanca && descreverCorrecao(mudanca);
+      if (texto) {
+        console.warn(`[Stripe] reconciliação corrigiu a pousada ${linha.pousada_id}: ${texto}`);
+        correcoes.push({ pousadaId: linha.pousada_id, texto });
+      }
     } catch (err) {
       falhas++;
       console.error(`[Stripe] reconciliação falhou para ${linha.stripe_subscription_id}:`, err);
       alertar(err, { job: 'reconciliar-stripe', assinatura: linha.stripe_subscription_id, pousadaId: linha.pousada_id });
     }
   }
+  avisarReconciliacao(correcoes);
   return { assinaturas: rows.length, falhas };
 }

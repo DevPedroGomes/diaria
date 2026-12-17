@@ -12,6 +12,7 @@ import { formatarPreco, useAssinatura } from "../../hooks/useAssinatura"
 import { formatarData } from "../../lib/formatters"
 import type { PlanoDisponivel, SituacaoAssinatura } from "../../lib/types"
 import { ConfirmarAssinatura } from "../../components/billing/ConfirmarAssinatura"
+import { LinkDoSuporte } from "../../components/billing/LinkDoSuporte"
 import { SimboloPorta } from "../../components/landing/MarcaDiaria"
 
 /**
@@ -295,7 +296,7 @@ function ConteudoAssinatura() {
               <Card>
                 <CardHeader>
                   <CardTitle className="text-base">Nenhum plano disponível no momento</CardTitle>
-                  <CardDescription>Tente novamente em instantes ou fale com o suporte.</CardDescription>
+                  <CardDescription>Tente novamente em instantes ou <LinkDoSuporte>fale com o suporte</LinkDoSuporte>.</CardDescription>
                 </CardHeader>
               </Card>
             )}

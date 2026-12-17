@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { reportarErro } from '../lib/observabilidade.js';
 import { rotaSegura } from '../utils/rotaSegura.js';
+import { anotarErro } from './avisoDeErro.js';
 
 /**
  * Custom error class with status code
@@ -56,7 +57,8 @@ export function errorHandler(err: Error | AppError, req: Request, res: Response,
   const codigo = err instanceof AppError ? err.codigo : erroDoCliente ? 'ERR_REQUEST' : 'ERR_INTERNAL';
 
   if (statusCode >= 500) {
-    reportarErro(err, { requestId: req.id, rota: `${req.method} ${rota}` });
+    reportarErro(err, { requestId: req.id, rota: `${req.method} ${rota}` }, { avisar: false });
+    anotarErro(res, err);
   }
 
   // Send error response

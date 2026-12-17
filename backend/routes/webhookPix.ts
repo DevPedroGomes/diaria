@@ -7,6 +7,7 @@
 import { Router, Request, Response } from 'express';
 import { processarAviso } from '../models/Pix.js';
 import { reportarErro } from '../lib/observabilidade.js';
+import { anotarErro } from '../middleware/avisoDeErro.js';
 import { param } from '../utils/http.js';
 
 const router = Router();
@@ -22,7 +23,8 @@ router.post('/asaas/:token', async (req: Request, res: Response) => {
   } catch (err) {
     // 500 faz o Asaas tentar de novo (a fila de avisos dele é sequencial).
     console.error('[Pix] falha ao processar aviso:', err);
-    reportarErro(err, { webhook: 'pix-asaas', pagamento: id });
+    reportarErro(err, { webhook: 'pix-asaas', pagamento: id }, { avisar: false });
+    anotarErro(res, err);
     res.sendStatus(500);
   }
 });

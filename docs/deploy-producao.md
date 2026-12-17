@@ -556,6 +556,7 @@ versão incompatível; fica para quando ele trocar a dependência.
 | `RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_REPLY_TO` | VPS | sim | 2 |
 | `NEXT_PUBLIC_EMPRESA_*`, `NEXT_PUBLIC_CONTATO_EMAIL`, `NEXT_PUBLIC_PRIVACIDADE_EMAIL`, `NEXT_PUBLIC_ENCARREGADO_NOME` | GitHub | sim | 3 |
 | `SENTRY_DSN` | VPS | recomendado | 5 |
+| `NTFY_URL`, `NTFY_TOPICO`, `NTFY_TOKEN` | VPS | recomendado (avisos no celular; sem elas nada é enviado) | — |
 | `ADMIN_EMAILS`, `CUSTO_INFRA_MENSAL_CENTAVOS` | VPS | recomendado | 5 |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | VPS | não | 6 |
 | `BILLING_ENABLED`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_*` (6) | VPS | para cobrar | 7 |
