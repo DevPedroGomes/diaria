@@ -13,11 +13,11 @@ The landing page animates with native CSS scroll-driven animations only: no anim
 
 ## Engineering highlights
 
-- **Overbooking is impossible at the database level.** An `EXCLUDE USING gist` constraint over the stay's date range ([`backend/migrations/017_ciclo_de_status.sql`](backend/migrations/017_ciclo_de_status.sql)) rejects a second active reservation for the same room and night, whatever path the write comes from, iCal imports included. A test races two transactions for the same room and checks that only one survives ([`backend/tests/banco.test.ts`](backend/tests/banco.test.ts)).
+- **The database rejects overlapping reservations.** An `EXCLUDE USING gist` constraint over the stay's date range ([`backend/migrations/017_ciclo_de_status.sql`](backend/migrations/017_ciclo_de_status.sql)) rejects a second active reservation for the same room and night, whatever path the write comes from. The range is half-open, so a checkout and a check-in share a day, and cancelled stays do not count. An iCal import that collides is refused and reported as a conflict: the other channel has already sold that night, so a person has to settle it. A test races two transactions for the same room and checks that only one survives ([`backend/tests/banco.test.ts`](backend/tests/banco.test.ts)).
 - **Background work lives in Postgres.** Emails, pre-reservation expiry, iCal sync and payment reconciliation run on a pg-boss queue with retries and a dead-letter queue per job type ([`backend/lib/fila.ts`](backend/lib/fila.ts)), so no extra broker is needed.
 - **Multi-tenant with roles.** Data is isolated per pousada through a membership table, and one user can hold different roles across several properties.
 - **Guest documents are encrypted.** AES-256-GCM, with an HMAC index so a document can be looked up without decrypting the table ([`backend/utils/crypto.ts`](backend/utils/crypto.ts)).
-- **Deploys are gated by tests.** CI runs the backend suite (454 tests) against a real PostgreSQL 16, plus a dependency audit; the image is only built and published after both pass, and a final job checks production after the rollout ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)).
+- **Deploys are gated by tests.** CI runs the backend suite (over 500 tests) against a real PostgreSQL 16, plus a dependency audit; the image is only built and published after both pass, and a final job checks production after the rollout ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)).
 
 ## Features
 
