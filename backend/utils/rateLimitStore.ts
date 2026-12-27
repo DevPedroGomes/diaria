@@ -36,6 +36,15 @@ export class StorePostgres implements Store {
     return { totalHits: rows[0].hits, resetTime: rows[0].reset_em };
   }
 
+  /** Contagem atual da chave na janela, sem incrementar; undefined se vencida/ausente. */
+  async get(chave: string): Promise<IncrementResponse | undefined> {
+    const { rows } = await this.pool.query<{ hits: number; reset_em: Date }>(
+      `SELECT hits, reset_em FROM rate_limits WHERE chave = $1 AND reset_em > now()`,
+      [this.prefix + chave],
+    );
+    return rows[0] ? { totalHits: rows[0].hits, resetTime: rows[0].reset_em } : undefined;
+  }
+
   async decrement(chave: string): Promise<void> {
     await this.pool.query(
       `UPDATE rate_limits SET hits = GREATEST(hits - 1, 0) WHERE chave = $1 AND reset_em > now()`,
