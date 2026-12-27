@@ -34,6 +34,7 @@ import { agenteConfigurado } from './lib/llm.js';
 import { metaConfigurada } from './lib/metaWhatsapp.js';
 import { requestId } from './lib/observabilidade.js';
 import { avisarErros5xx } from './middleware/avisoDeErro.js';
+import { alertaDeAuth } from './middleware/alertaDeAuth.js';
 import { exigirOrigemConfiavel } from './middleware/origemConfiavel.js';
 
 /**
@@ -50,6 +51,10 @@ app.set('trust proxy', 1);
 app.use(requestId);
 // Antes de tudo que responde: os webhooks e o better-auth vêm antes do activityLogger.
 app.use(avisarErros5xx);
+// Conta falhas de login (401/429) em /api/auth e avisa o dono no estouro — o
+// better-auth encerra a resposta antes do activityLogger, então é aqui que dá
+// para enxergar um ataque de força bruta.
+app.use(alertaDeAuth);
 
 // ==========================================
 // Security Headers

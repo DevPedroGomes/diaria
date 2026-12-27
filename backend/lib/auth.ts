@@ -8,6 +8,7 @@ import { origensPermitidas, urlDoApp } from '../utils/origens.js';
 import { sanearOrigem } from '../utils/origem.js';
 import { contextoDosCabecalhos, registrarCadastro } from './conversoes.js';
 import { avisarContaNova } from './avisosDoNegocio.js';
+import { antesDeAutenticar, depoisDeAutenticar } from './protecaoLogin.js';
 
 // Better Auth Secret (required)
 const secret = process.env.BETTER_AUTH_SECRET;
@@ -202,6 +203,13 @@ export const auth = betterAuth({
     enabled: true,
     window: 60, // 1 minute window
     max: 100, // Max 100 requests per window
+  },
+
+  // Endurecimento do login: trava de força bruta POR CONTA (não só por IP) e
+  // política de senha no cadastro/redefinição/troca. Ver lib/protecaoLogin.ts.
+  hooks: {
+    before: antesDeAutenticar,
+    after: depoisDeAutenticar,
   },
 });
 
